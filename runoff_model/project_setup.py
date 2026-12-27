@@ -1,5 +1,6 @@
 import sqlite3
 from contextlib import closing
+from pathlib import Path
 
 from qgis.core import (
     QgsAttributeEditorContainer,
@@ -10,6 +11,7 @@ from qgis.core import (
     QgsLineSymbol,
     QgsMarkerSymbol,
     QgsProcessingException,
+    QgsProviderRegistry,
     QgsRelation,
     QgsSingleSymbolRenderer,
     QgsValueMapFieldFormatter,
@@ -212,7 +214,10 @@ def add_relation(project, layers, child, field, parent, key, name):
     relation.addFieldPair(field, key)
     if not relation.isValid():
         raise QgsProcessingException(f"Could not configure relation {name}.")
-    project.relationManager().addRelation(relation)
+    manager = project.relationManager()
+    current = manager.relation(relation.id())
+    if not current.isValid() or current.referencedLayerId() != referenced.id():
+        manager.addRelation(relation)
 
     referencing.setEditorWidgetSetup(
         index,
@@ -276,7 +281,28 @@ def layer_sources(path):
 
 def load_layers(project, path):
     sources = layer_sources(path)
-    existing_layers = {layer.source(): layer for layer in project.mapLayers().values()}
+    existing_layers = {}
+    for layer in project.mapLayers().values():
+        if (
+            not isinstance(layer, QgsVectorLayer)
+            or layer.providerType() != "ogr"
+            or layer.subsetString()
+        ):
+            continue
+        parts = QgsProviderRegistry.instance().decodeUri("ogr", layer.source())
+        if not parts.get("path"):
+            continue
+        source = Path(parts["path"]).resolve()
+        if source not in sources.values():
+            continue
+        table = parts.get("layerName")
+        if not table:
+            # QGIS may omit layername when opening a single-table package.
+            with closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as db:
+                names = db.execute("SELECT table_name FROM gpkg_contents").fetchall()
+            if len(names) == 1:
+                table = names[0][0]
+        existing_layers[(source, table)] = layer
 
     layers = {}
     new_layers = {}
@@ -285,8 +311,9 @@ def load_layers(project, path):
         if source is None:
             continue
         uri = f"{source}|layername={table}"
-        existing = existing_layers.get(uri)
+        existing = existing_layers.get((source, table))
         if existing is not None:
+            configure_layer(existing, table)
             layers[table] = existing
             continue
         layer = QgsVectorLayer(uri, label, "ogr")
@@ -300,27 +327,24 @@ def load_layers(project, path):
         for layer in new_layers.values():
             project.addMapLayer(layer, False)
             group.addLayer(layer)
-        for table in {"structures", "curves"} & layers.keys():
-            if "controls" in layers and (
-                table in new_layers or "controls" in new_layers
-            ):
-                child = layers[table]
-                child.setEditorWidgetSetup(
-                    child.fields().indexFromName("ref_id"),
-                    QgsEditorWidgetSetup(
-                        "ValueRelation",
-                        {
-                            "Layer": layers["controls"].id(),
-                            "Key": "ref_id",
-                            "Value": "ref_id",
-                            "FilterExpression": """ "kind" IN ('storage', 'transfer') """,
-                            "AllowNull": True,
-                        },
-                    ),
-                )
-        for child, field, parent, key, name in RELATIONS:
-            if child in new_layers or parent in new_layers:
-                add_relation(project, layers, child, field, parent, key, name)
+    for table in {"structures", "curves"} & layers.keys():
+        if "controls" in layers:
+            child = layers[table]
+            child.setEditorWidgetSetup(
+                child.fields().indexFromName("ref_id"),
+                QgsEditorWidgetSetup(
+                    "ValueRelation",
+                    {
+                        "Layer": layers["controls"].id(),
+                        "Key": "ref_id",
+                        "Value": "ref_id",
+                        "FilterExpression": """ "kind" IN ('storage', 'transfer') """,
+                        "AllowNull": True,
+                    },
+                ),
+            )
+    for child, field, parent, key, name in RELATIONS:
+        add_relation(project, layers, child, field, parent, key, name)
     return layers
 
 

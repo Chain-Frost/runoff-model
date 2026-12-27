@@ -15,6 +15,7 @@ from qgis.core import (
     QgsProcessingContext,
     QgsProcessingException,
     QgsProject,
+    QgsVectorLayer,
     QgsWkbTypes,
 )
 from qgis.testing import start_app
@@ -49,7 +50,26 @@ def check_model(project, source, split, output):
     kwargs = {"CRS": "EPSG:28355", "ADVANCED": True, "OUTPUT": str(source)}
     assert run(algorithm, kwargs, project)["OUTPUT"] == str(source)
 
+    preloaded = set()
+    if split:
+        existing = QgsVectorLayer(
+            str(source / "centroids.gpkg"), "Subarea centroids", "ogr"
+        )
+        assert existing.isValid()
+        project.addMapLayer(existing)
+    else:
+        from runoff_model.project_setup import OPTIONAL, SPATIAL
+
+        for table, label in (SPATIAL | OPTIONAL).items():
+            layer = QgsVectorLayer(f"{source}|layername={table}", label, "ogr")
+            assert layer.isValid()
+            project.addMapLayer(layer)
+            preloaded.add(layer.id())
     run("load_model", model_input, project)
+    if split:
+        assert len(project.mapLayers()) == 7 and existing.id() in project.mapLayers()
+    if preloaded:
+        assert set(project.mapLayers()) == preloaded
     layers = {layer.name(): layer for layer in project.mapLayers().values()}
     assert {
         "Subarea centroids",
@@ -89,6 +109,7 @@ def check_model(project, source, split, output):
     )
     run("load_model", model_input, project)
     assert len(project.mapLayers()) == len(layers)
+    assert len(project.relationManager().relations()) == 3
 
     try:
         run("validate_model", model_input, project)
@@ -166,6 +187,7 @@ def check_model(project, source, split, output):
     project.clear()
     assert project.read(str(project_path))
     assert len(project.mapLayers()) == len(layers)
+    assert len(project.relationManager().relations()) == 3
     assert all(
         relation.isValid()
         for relation in project.relationManager().relations().values()
@@ -254,6 +276,7 @@ def main():
         str(Path(QgsApplication.pkgDataPath()) / "python" / "plugins"),
     ]
     from processing.core.Processing import Processing
+
     from runoff_model import classFactory
 
     Processing.initialize()
