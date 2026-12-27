@@ -312,7 +312,9 @@ def main():
             combined = check_model(
                 project, root / "combined.gpkg", False, root / "combined.catg"
             )
-            split = check_model(project, root / "split", True, root / "split.catg")
+            isolated = QgsProject()
+            split = check_model(isolated, root / "split", True, root / "split.catg")
+            assert not project.mapLayers()
             assert split == combined
             check_advanced(project, pyromb_root, root)
     finally:

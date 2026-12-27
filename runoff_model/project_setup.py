@@ -13,6 +13,7 @@ from qgis.core import (
     QgsProcessingException,
     QgsProviderRegistry,
     QgsRelation,
+    QgsRelationContext,
     QgsSingleSymbolRenderer,
     QgsValueMapFieldFormatter,
     QgsVectorLayer,
@@ -206,7 +207,7 @@ def add_relation(project, layers, child, field, parent, key, name):
     index = referencing.fields().indexFromName(field)
     if index < 0 or referenced.fields().indexFromName(key) < 0:
         return
-    relation = QgsRelation()
+    relation = QgsRelation(QgsRelationContext(project))
     relation.setId(f"pyromb_{child}_{field}_{referencing.id()}")
     relation.setName(name)
     relation.setReferencingLayer(referencing.id())
