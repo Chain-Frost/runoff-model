@@ -22,6 +22,7 @@ __revision__ = '$Format:%H$'
 from pathlib import Path
 
 from qgis.PyQt.QtCore import QCoreApplication
+import qgis.core as core
 from qgis.core import (NULL,
                        QgsProcessing,
                        QgsProcessingException,
@@ -30,7 +31,14 @@ from qgis.core import (NULL,
                        QgsProcessingParameterFileDestination)
 import pyromb
 from .custom_types.qvector_layer import QVectorLayer
-from .geopackage_tools import add_model_parameters, backend, model_path, require_saved_layers
+
+# Load the extended tools only on installations that provide their form APIs.
+HAS_GPKG = all(hasattr(core, name) for name in (
+    "QgsRelationContext", "QgsValueMapFieldFormatter", "QgsAttributeEditorRelation",
+    "QgsProcessingParameterFolderDestination", "QgsProviderRegistry",
+)) and hasattr(QgsProcessingAlgorithm, "FlagNoThreading")
+if HAS_GPKG:
+    from .geopackage_tools import add_model_parameters, backend, model_path, require_saved_layers
 
 
 class BuildRorbAlgorithm(QgsProcessingAlgorithm):
@@ -57,7 +65,7 @@ class BuildRorbAlgorithm(QgsProcessingAlgorithm):
                 self.IN_REACH,
                 self.tr('Reach'),
                 [QgsProcessing.TypeVectorLine],
-                optional=True
+                optional=HAS_GPKG
             )
         )
         # Input layer for the basins
@@ -66,7 +74,7 @@ class BuildRorbAlgorithm(QgsProcessingAlgorithm):
                 self.IN_BASIN,
                 self.tr('Basin'),
                 [QgsProcessing.TypeVectorPolygon],
-                optional=True
+                optional=HAS_GPKG
             )
         )
         # Input layer for the centroids
@@ -75,7 +83,7 @@ class BuildRorbAlgorithm(QgsProcessingAlgorithm):
                 self.IN_CENTROID,
                 self.tr('Centroid'),
                 [QgsProcessing.TypeVectorPoint],
-                optional=True
+                optional=HAS_GPKG
             )
         )
         # Input layers for the confluences
@@ -84,24 +92,29 @@ class BuildRorbAlgorithm(QgsProcessingAlgorithm):
                 self.IN_CONFLUENCE,
                 self.tr('Confluence'),
                 [QgsProcessing.TypeVectorPoint],
-                optional=True
+                optional=HAS_GPKG
             )
         )
-        add_model_parameters(self)
+        if HAS_GPKG:
+            add_model_parameters(self)
         # Keep .cat as the default filter for the legacy workflow.
         self.addParameter(
             QgsProcessingParameterFileDestination(
                 self.OUTPUT,
                 self.tr('Control File'),
-                "Control Vector (*.cat);;RORB Graphical (*.catg)"
+                "Control Vector (*.cat);;RORB Graphical (*.catg)" if HAS_GPKG else "Control Vector (*.cat)"
             )
         )
 
     def flags(self):
+        if not HAS_GPKG:
+            return super().flags()
         return super().flags() | QgsProcessingAlgorithm.FlagNoThreading
 
     def processAlgorithm(self, parameters, context, feedback):
-        model = model_path(self, parameters, context, required=False)
+        if not HAS_GPKG and (parameters.get("GPKG") or parameters.get("MODEL")):
+            raise QgsProcessingException("This QGIS installation lacks GeoPackage form support.")
+        model = model_path(self, parameters, context, required=False) if HAS_GPKG else None
         layer_params = (self.IN_REACH, self.IN_BASIN, self.IN_CENTROID, self.IN_CONFLUENCE)
         sink = self.parameterAsFileOutput(parameters, self.OUTPUT, context)
 
@@ -196,6 +209,8 @@ class BuildRorbAlgorithm(QgsProcessingAlgorithm):
         return BuildRorbAlgorithm()
 
     def shortHelpString(self):
+        if not HAS_GPKG:
+            return self.tr("Build a RORB control vector from Reach, Basin, Centroid and Confluence layers.")
         return self.tr(
             "Build a legacy .cat file from the Reach, Basin, Centroid and Confluence layers, "
             "or clear those four inputs and choose a combined GeoPackage or split GeoPackage folder "

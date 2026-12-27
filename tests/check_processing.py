@@ -277,6 +277,11 @@ def main():
     ]
     from processing.core.Processing import Processing
 
+    legacy_only = os.environ.get("TEST_WITHOUT_RELATION_CONTEXT") == "1"
+    if legacy_only:
+        import qgis.core as core
+
+        del core.QgsRelationContext
     from runoff_model import classFactory
 
     Processing.initialize()
@@ -287,12 +292,30 @@ def main():
     fixtures = pyromb_root / "tests" / "data"
     try:
         if baseline_worker:
+            if legacy_only:
+                registry = QgsApplication.processingRegistry()
+                assert registry.algorithmById("runoff_model:validate_model") is None
+                assert "runoff_model.project_setup" not in sys.modules
             check_legacy(project, fixtures, Path(sys.argv[3]))
             return
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
             current = root / "current"
             check_legacy(project, fixtures, current)
+            restricted = root / "legacy-only"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(Path(__file__).resolve()),
+                    "--legacy-baseline",
+                    str(plugin_root),
+                    str(restricted),
+                ],
+                env=dict(os.environ, TEST_WITHOUT_RELATION_CONTEXT="1"),
+                check=True,
+            )
+            for actual in current.iterdir():
+                assert actual.read_bytes() == (restricted / actual.name).read_bytes()
             if original := os.environ.get("RUNOFF_MODEL_ORIGINAL"):
                 baseline = root / "original"
                 subprocess.run(
