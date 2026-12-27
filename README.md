@@ -5,7 +5,7 @@ Use **Processing → Toolbox → Runoff Model Builder**. The existing **Build RO
 ## Install the fork for testing
 
 1. Install the [GeoPackage-capable PyRomb build](https://github.com/Chain-Frost/pyromb/commit/2786e0340864789db2c09d78dfdcd6206fc42e71) in the Python environment used by QGIS. This workflow requires Python 3.11+ and GDAL. The legacy tools can still use their original library. The distribution version alone does not establish GeoPackage support.
-2. From the checkout run `python scripts/package_plugin.py` or extract `runoff_model.zip` from the QGIS Processing workflow artifact.
+2. From the checkout run `python package.py` or extract `runoff_model.zip` from the QGIS Processing workflow artifact.
 3. Back up the existing plugin if needed. Install this ZIP through **Plugins → Manage and Install Plugins → Install from ZIP**. This build uses the existing plugin identity. Disable the trial Pyromb GeoPackage provider if installed. Restart QGIS and enable Runoff Model Builder.
 4. Keep a copy of existing projects before migration. Saved models referring to `pyromb_gpkg:export_catg` need to use `runoff_model:Build RORB`. Other trial tools keep their algorithm names under the `runoff_model` provider. The original RORB and URBS identifiers are unchanged.
 

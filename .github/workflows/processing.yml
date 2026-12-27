@@ -34,7 +34,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends python3-qgis python3-pandas python3-matplotlib
-          /usr/bin/python3 scripts/package_plugin.py
+          /usr/bin/python3 package.py
           /usr/bin/python3 -m zipfile -e runoff_model.zip packaged
           export PYTHONPATH="$PYROMB_ROOT/src"
           RUNOFF_MODEL_PLUGIN="$PWD/packaged" /usr/bin/python3 tests/check_processing.py
