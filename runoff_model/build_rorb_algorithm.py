@@ -19,21 +19,25 @@ __copyright__ = '(C) 2025 by Tom Norman'
 
 __revision__ = '$Format:%H$'
 
+from pathlib import Path
+
 from qgis.PyQt.QtCore import QCoreApplication
-from qgis.core import (QgsProcessing,
-                       QgsFeatureSink,
+from qgis.core import (NULL,
+                       QgsProcessing,
+                       QgsProcessingException,
                        QgsProcessingAlgorithm,
                        QgsProcessingParameterFeatureSource,
                        QgsProcessingParameterFileDestination)
 import pyromb
 from .custom_types.qvector_layer import QVectorLayer
+from .geopackage_tools import add_model_parameters, backend, model_path, require_saved_layers
 
 
 class BuildRorbAlgorithm(QgsProcessingAlgorithm):
     """
     Build a RORB control vector from a GIS representation. 
 
-    The plugin depends on python library gisrompy.
+    Use Pyromb to build a legacy control vector or a graphical CATG.
     """
 
     # Constants used to refer to parameters and outputs. They will be
@@ -52,7 +56,8 @@ class BuildRorbAlgorithm(QgsProcessingAlgorithm):
             QgsProcessingParameterFeatureSource(
                 self.IN_REACH,
                 self.tr('Reach'),
-                [QgsProcessing.TypeVectorLine]
+                [QgsProcessing.TypeVectorLine],
+                optional=True
             )
         )
         # Input layer for the basins
@@ -60,7 +65,8 @@ class BuildRorbAlgorithm(QgsProcessingAlgorithm):
             QgsProcessingParameterFeatureSource(
                 self.IN_BASIN,
                 self.tr('Basin'),
-                [QgsProcessing.TypeVectorPolygon]
+                [QgsProcessing.TypeVectorPolygon],
+                optional=True
             )
         )
         # Input layer for the centroids
@@ -68,7 +74,8 @@ class BuildRorbAlgorithm(QgsProcessingAlgorithm):
             QgsProcessingParameterFeatureSource(
                 self.IN_CENTROID,
                 self.tr('Centroid'),
-                [QgsProcessing.TypeVectorPoint]
+                [QgsProcessing.TypeVectorPoint],
+                optional=True
             )
         )
         # Input layers for the confluences
@@ -76,25 +83,48 @@ class BuildRorbAlgorithm(QgsProcessingAlgorithm):
             QgsProcessingParameterFeatureSource(
                 self.IN_CONFLUENCE,
                 self.tr('Confluence'),
-                [QgsProcessing.TypeVectorPoint]
+                [QgsProcessing.TypeVectorPoint],
+                optional=True
             )
         )
-        # Output the control vector .cat file. 
+        add_model_parameters(self)
+        # Keep .cat as the default filter for the legacy workflow.
         self.addParameter(
             QgsProcessingParameterFileDestination(
                 self.OUTPUT,
                 self.tr('Control File'),
-                "Control Vector (*.cat)" 
+                "Control Vector (*.cat);;RORB Graphical (*.catg)"
             )
         )
 
+    def flags(self):
+        return super().flags() | QgsProcessingAlgorithm.FlagNoThreading
+
     def processAlgorithm(self, parameters, context, feedback):
-        # Retrieve the feature source and sink.
-        reaches = self.parameterAsSource(parameters, self.IN_REACH, context)
-        basins = self.parameterAsSource(parameters, self.IN_BASIN, context)
-        centroids = self.parameterAsSource(parameters, self.IN_CENTROID, context)
-        confluences = self.parameterAsSource(parameters, self.IN_CONFLUENCE, context)
+        model = model_path(self, parameters, context, required=False)
+        layer_params = (self.IN_REACH, self.IN_BASIN, self.IN_CENTROID, self.IN_CONFLUENCE)
         sink = self.parameterAsFileOutput(parameters, self.OUTPUT, context)
+
+        if model is not None:
+            if any(parameters.get(key) not in (None, "", NULL) for key in layer_params):
+                raise QgsProcessingException("Clear the individual layer inputs when using a GeoPackage model.")
+            if parameters.get(self.OUTPUT) == QgsProcessing.TEMPORARY_OUTPUT:
+                sink = str(Path(sink).with_suffix(".catg"))
+            if Path(sink).suffix.lower() != ".catg":
+                raise QgsProcessingException("Choose a .catg output for a GeoPackage model.")
+            try:
+                require_saved_layers(model, context)
+                backend().read_model(model).export(Path(sink))
+            except QgsProcessingException:
+                raise
+            except Exception as error:
+                raise QgsProcessingException(str(error)) from error
+            return {self.OUTPUT: sink}
+
+        sources = [self.parameterAsSource(parameters, key, context) for key in layer_params]
+        if any(source is None for source in sources):
+            raise QgsProcessingException("Provide all four individual layers or a GeoPackage model.")
+        reaches, basins, centroids, confluences = sources
 
         ### Build Catchment Objects ###
         # Vector layers 
@@ -166,11 +196,8 @@ class BuildRorbAlgorithm(QgsProcessingAlgorithm):
         return BuildRorbAlgorithm()
 
     def shortHelpString(self):
-        return self.tr("Build RORBS model files from GIS layers representing catchment reaches, basins, centroids, and confluences.\n\n"
-                       "Input layers:\n"
-                       "- Reach layer: Line features representing stream reaches with length and slope attributes\n"
-                       "- Basin layer: Polygon features representing catchment basins with area and imperviousness\n"
-                       "- Centroid layer: Point features representing basin centroids\n"
-                       "- Confluence layer: Point features representing stream confluences\n\n"
-                       "The algorithm generates one files:\n"
-                       "- .catg file: Contains subcatchment data in RORB Graphical format\n\n")
+        return self.tr(
+            "Build a legacy .cat file from the Reach, Basin, Centroid and Confluence layers, "
+            "or clear those four inputs and choose a combined GeoPackage or split GeoPackage folder "
+            "to export a graphical .catg file. Save GeoPackage layer edits before exporting."
+        )

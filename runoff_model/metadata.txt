@@ -6,14 +6,14 @@
 [general]
 name=Runoff Model Builder
 qgisMinimumVersion=3.0
-description=Builds RORB and URBS control vector from a catchment.
+description=Build RORB and URBS control files and edit RORB GeoPackage models.
 version=1.0
 author=Tom Norman
 email=tom@ncos.com.au
 
-about=Runoff Model Builder: Builds RORB and URBS control vector from a catchment that has been delineated as shapefiles.
+about=Runoff Model Builder: Builds RORB and URBS control vector from a catchment using individual layers or saved GeoPackages.
     
-    Requires the Pyromb>=0.3 library to be installed to the QGIS environment, please refer to the homepage for instructions. 
+    Requires Pyromb in QGIS. GeoPackage features need the extended Pyromb GIS interface.
 
 tracker=https://github.com/norman-tom/pyromb/issues
 repository=https://github.com/norman-tom/runoff-model
