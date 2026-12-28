@@ -59,7 +59,8 @@ jobs:
                 apt-get update
                 apt-get install -y --no-install-recommends python3-pandas python3-matplotlib
               fi
-              export PYROMB_ROOT=/work/pyromb PYTHONPATH=/work/pyromb/src:/work/reader/src RUNOFF_MODEL_PLUGIN=/work/packaged
+              find /usr -name "qgis" -type d | head -30
+              export PYROMB_ROOT=/work/pyromb PYTHONPATH=/work/pyromb/src:/work/reader/src:/usr/share/qgis/python:/usr/share/qgis/python/plugins:${PYTHONPATH:-} RUNOFF_MODEL_PLUGIN=/work/packaged
               /usr/bin/python3 package.py
               /usr/bin/python3 -m zipfile -e runoff_model.zip packaged
               /usr/bin/python3 tests/check_processing.py

@@ -122,7 +122,7 @@ def configure_layer(layer, table, *, reset):
         if reset or not layer.editorWidgetSetup(index).type():
             layer.setEditorWidgetSetup(index, widget)
 
-    display = '"id"'
+    display = '"id"' if "id" in layer.fields().names() else "$id"
     if table == "controls":
         display = """ "seq" || ' / ' || "kind" """
     if table in {"structures", "curves"}:
@@ -278,23 +278,29 @@ def preflight_layers(project, layers, new_layers=()):
                 f"Layer {layer.name()} is missing fields for {table}: {fields}."
             )
 
+    for child, field, parent, key, name in applicable_relations(layers):
+        child_field = layers[child].fields()[field]
+        parent_field = layers[parent].fields()[key]
+        if child_field.type() != parent_field.type() and not (
+            child_field.isNumeric() and parent_field.isNumeric()
+        ):
+            raise QgsProcessingException(
+                f"Incompatible key field types for relation {name}."
+            )
+
+
+def applicable_relations(layers):
+    """Optional joins are available only when both fields exist."""
     for child, field, parent, key, name in RELATIONS:
-        if child in layers and parent in layers:
-            child_field = layers[child].fields()[field]
-            parent_field = layers[parent].fields()[key]
-            if child_field.type() != parent_field.type() and not (
-                child_field.isNumeric() and parent_field.isNumeric()
-            ):
-                raise QgsProcessingException(
-                    f"Incompatible key field types for relation {name}."
-                )
+        if (child in layers and parent in layers
+                and field in layers[child].fields().names()
+                and key in layers[parent].fields().names()):
+            yield child, field, parent, key, name
 
 
 def relation_plan(project, layers):
     existing = project.relationManager().relations()
-    for child, field, parent, key, name in RELATIONS:
-        if child not in layers or parent not in layers:
-            continue
+    for child, field, parent, key, name in applicable_relations(layers):
         referencing, referenced = layers[child], layers[parent]
         relation_id = f"pyromb_{child}_{field}_{referencing.id()}"
 
@@ -331,7 +337,7 @@ def apply_configuration(project, layers, new_layers, relations, *, reset):
             form_roles.add(table)
 
     for table in {"structures", "curves"} & layers.keys():
-        if "controls" in layers:
+        if "controls" in layers and "ref_id" in layers["controls"].fields().names():
             child = layers[table]
             index = child.fields().indexFromName("ref_id")
             if (
@@ -485,12 +491,12 @@ ROLE_GEOMETRY = {
     "reaches": Qgis.GeometryType.Line,
 }
 ROLE_FIELDS = {
-    "centroids": {"id", "subarea_id"},
-    "basins": {"id"},
+    "centroids": {"id"},
+    "basins": set(),
     "confluences": {"id"},
-    "reaches": {"id", "up_id", "down_id"},
-    "controls": {"seq", "kind", "reach_id", "ref_id"},
-    "structures": {"ref_id", "role", "child_seq", "reach_id"},
+    "reaches": {"id"},
+    "controls": {"seq", "kind"},
+    "structures": {"ref_id", "role", "child_seq"},
     "curves": {"ref_id", "role", "child_seq"},
 }
 

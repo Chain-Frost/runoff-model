@@ -26,7 +26,7 @@ from .rorb_inputs import (
 
 class Algorithm(QgsProcessingAlgorithm):
     def group(self):
-        return "GeoPackage catchments"
+        return "RORB catchments"
 
     def groupId(self):
         return "catchments"

@@ -53,7 +53,7 @@ class BuildRorbAlgorithm(QgsProcessingAlgorithm):
         self.addParameter(
             QgsProcessingParameterFileDestination(
                 self.OUTPUT, self.tr("Catchment file"),
-                "RORB Graphical (*.catg);;Control Vector (*.cat)",
+                "RORB Graphical (*.catg);;RORB Graphical with legacy extension (*.cat)",
             )
         )
 

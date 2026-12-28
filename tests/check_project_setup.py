@@ -88,14 +88,14 @@ def check():
         assert controls.editorWidgetSetup(2).config()["Relation"] == existing.id()
 
     wrong = layer(project, "Point?field=id:string", "Wrong geometry")
-    missing = layer(project, "Polygon", "Missing fields")
+    missing = layer(project, "Point", "Missing fields")
     unattached = layer(None, "Polygon?field=id:string", "Unattached")
     for invalid, error in [
         (wrong, "polygon geometry"),
         (missing, "missing fields"),
         (unattached, "current project"),
     ]:
-        assert_refused(project, {"reaches": reaches, "basins": invalid}, error)
+        assert_refused(project, {"reaches": reaches, ("centroids" if invalid is missing else "basins"): invalid}, error)
         assert tabs(reaches) == ["Local form"]
         assert len(project.relationManager().relations()) == 1
 
@@ -118,6 +118,13 @@ def check():
         assert len(project.relationManager().relations()) == 2
         assert structures.editorWidgetSetup(0).type() == "ValueRelation"
 
+    basic = {
+        "basins": layer(project, "Polygon", "Boundaries"),
+        "centroids": layer(project, "Point?field=id:string&field=fi:double", "Centres"),
+        "reaches": layer(project, "LineString?field=id:string", "Simple reaches"),
+    }
+    configure_layers(project, basic)
+    assert len(project.relationManager().relations()) == 2
     project.clear()
 
 

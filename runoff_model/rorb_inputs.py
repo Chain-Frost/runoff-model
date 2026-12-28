@@ -43,6 +43,8 @@ def backend():
             "Install the GIS-capable PyRomb and its dependencies in the QGIS Python environment. "
             f"{error}"
         ) from error
+    if not all(hasattr(geopackage, attr) for attr in ("read_layers", "LayerData", "read_model")):
+        raise QgsProcessingException("Update PyRomb in QGIS to a build supporting read_layers.")
     return geopackage
 
 
@@ -190,7 +192,8 @@ def read_authoring_model(algorithm, parameters, context, feedback):
 
     layers = {}
     legacy_schema = True
-    for name, (key, *_) in (SPATIAL | TABLES).items():
+    for name, definition in (SPATIAL | TABLES).items():
+        key = definition[0]
         if not is_supplied(parameters, key):
             continue
         source = algorithm.parameterAsSource(parameters, key, context)
