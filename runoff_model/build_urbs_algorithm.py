@@ -20,7 +20,6 @@ __revision__ = "$Format:%H$"
 import os
 from pathlib import Path
 
-import pyromb
 from qgis.core import (
     Qgis,
     QgsProcessingAlgorithm,
@@ -30,6 +29,7 @@ from qgis.core import (
 )
 from qgis.PyQt.QtCore import QCoreApplication
 
+from ._pyromb import pyromb, report_backend
 from .custom_types.qvector_layer import QVectorLayer
 from .publication import publish
 
@@ -96,6 +96,7 @@ class BuildUrbsAlgorithm(QgsProcessingAlgorithm):
         )
 
     def processAlgorithm(self, parameters, context, feedback):
+        report_backend(feedback)
         """
         Here is where the processing itself takes place.
         """

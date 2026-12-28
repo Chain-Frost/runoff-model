@@ -1,6 +1,7 @@
-from pyromb.core.gis.vector_layer import VectorLayer
+from .._pyromb import pyromb
 
-class QVectorLayer(VectorLayer):
+
+class QVectorLayer(pyromb.VectorLayer):
     def __init__(self, feature_source) -> None:
         self._features = [f for f in feature_source.getFeatures()]
 

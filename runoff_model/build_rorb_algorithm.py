@@ -27,6 +27,7 @@ from qgis.core import (
 )
 from qgis.PyQt.QtCore import QCoreApplication
 
+from ._pyromb import report_backend
 from .publication import publish
 from .rorb_inputs import add_authoring_parameters, is_supplied, read_authoring_model
 
@@ -60,6 +61,7 @@ class BuildRorbAlgorithm(QgsProcessingAlgorithm):
         return super().flags() | Qgis.ProcessingAlgorithmFlag.NoThreading
 
     def processAlgorithm(self, parameters, context, feedback):
+        report_backend(feedback)
         destination = self.parameterAsFileOutput(parameters, self.OUTPUT, context)
         if not destination:
             raise QgsProcessingException("Choose an output file.")

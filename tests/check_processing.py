@@ -1,5 +1,6 @@
 """Exercise the Runoff Model plugin through the real headless QGIS Processing registry."""
 
+import importlib.util
 import os
 import runpy
 import subprocess
@@ -354,6 +355,9 @@ def main():
         major = int(os.environ["MAJOR"])
         assert Qgis.QGIS_VERSION_INT // 10000 == major
         assert int(QT_VERSION_STR.split(".")[0]) == (6 if major == 4 else 5)
+    isolated_install = sys.argv[1:] == ["--bundled"]
+    if isolated_install:
+        assert importlib.util.find_spec("pyromb") is None, "Global PyRomb on test path"
     from runoff_model import classFactory
 
     Processing.initialize()
@@ -369,6 +373,16 @@ def main():
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
             current = root / "current"
+            if isolated_install:
+                check_legacy(project, fixtures, current, baseline=True)
+                check_model(project, root / "combined.gpkg", False, root / "combined.catg")
+                module = sys.modules["runoff_model._vendor.pyromb"]
+                expected = plugin_root / "runoff_model" / "_vendor" / "pyromb"
+                assert Path(module.__file__).resolve().parent == expected.resolve()
+                assert "pyromb" not in sys.modules
+                assert importlib.util.find_spec("pyromb") is None
+                print(f"Standalone RORB and URBS passed using {module.__file__}")
+                return
             check_legacy(project, fixtures, current)
             from check_sources import check_sources
 

@@ -12,6 +12,7 @@ from qgis.core import (
     QgsProcessingParameterVectorLayer,
 )
 
+from ._pyromb import report_backend
 from .rorb_inputs import (
     SPATIAL,
     TABLES,
@@ -35,6 +36,7 @@ class Algorithm(QgsProcessingAlgorithm):
         return type(self)()
 
     def processAlgorithm(self, parameters, context, feedback):
+        report_backend(feedback)
         try:
             return self.run_task(parameters, context, feedback)
         except QgsProcessingException:
