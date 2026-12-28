@@ -1,5 +1,6 @@
 """Adapt QGIS processing sources to PyRomb's catchment authoring inputs."""
 
+from importlib import import_module
 from pathlib import Path
 
 from qgis.core import (
@@ -13,6 +14,8 @@ from qgis.core import (
     QgsVectorLayer,
     QgsWkbTypes,
 )
+
+from ._pyromb import pyromb
 
 SPATIAL = {
     "reaches": (
@@ -57,17 +60,16 @@ _LEGACY_FIELDS = {
 
 def backend():
     try:
-        from pyromb.core.gis import geopackage
+        geopackage = import_module(".core.gis.geopackage", pyromb.__name__)
     except ImportError as error:
         raise QgsProcessingException(
-            "Install the GIS-capable PyRomb and its dependencies in the QGIS Python environment. "
-            f"{error}"
+            f"Could not load the PyRomb GeoPackage backend. Check the QGIS Python dependencies. {error}"
         ) from error
     if not all(
         hasattr(geopackage, attr) for attr in ("read_layers", "LayerData", "read_model")
     ):
         raise QgsProcessingException(
-            "Update PyRomb in QGIS to a build supporting read_layers."
+            "The PyRomb GeoPackage backend must support read_layers."
         )
     return geopackage
 

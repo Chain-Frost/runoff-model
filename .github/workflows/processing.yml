@@ -8,7 +8,66 @@ permissions:
   contents: read
 
 jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      revision: ${{ steps.pin.outputs.revision }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: pin
+        run: |
+          revision=$(cat pyromb-revision.txt)
+          [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: Chain-Frost/pyromb
+          ref: ${{ steps.pin.outputs.revision }}
+          path: pyromb-source
+          persist-credentials: false
+      - name: Bundle pinned PyRomb sources
+        run: |
+          export PYROMB_ROOT="$PWD/pyromb-source"
+          python3 package.py
+          python3 tests/check_packaging.py runoff_model.zip
+          sha256sum runoff_model.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runoff-model
+          path: runoff_model.zip
+          if-no-files-found: error
+
+  publication:
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: qgis/QGIS-Plugins-Website
+          ref: 3b21f2ac9378bb57fa9caffe524714d9daa373f7
+          path: validator
+          sparse-checkout: qgis-app/plugins
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: runoff-model
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run offline QGIS repository checks
+        run: |
+          python -m pip install -r tests/publication-requirements.txt
+          python tests/check_publication.py runoff_model.zip --validator validator
+
   qgis:
+    needs: package
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
@@ -31,8 +90,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: Chain-Frost/pyromb
-          ref: c99a0356fbbc542e67927423302dae1b9c3b455c
-          path: pyromb
+          ref: ${{ needs.package.outputs.revision }}
+          path: pyromb-source
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -40,12 +99,15 @@ jobs:
           ref: f01a8ad92972117d16657477a2b0f3df6645414a
           path: reader
           persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: runoff-model
       - name: Exercise installed plugin with QGIS ${{ matrix.major }}
         env:
           IMAGE: ${{ matrix.image }}
           MAJOR: ${{ matrix.major }}
         run: |
-          git -C pyromb rev-parse HEAD
+          git -C pyromb-source rev-parse HEAD
           docker pull "$IMAGE"
           docker image inspect "$IMAGE" --format '{{.Id}}'
           docker run --rm --entrypoint /bin/bash -v "$PWD:/work" -w /work \
@@ -59,15 +121,13 @@ jobs:
                 apt-get update
                 apt-get install -y --no-install-recommends python3-pandas python3-matplotlib python3-typing-extensions
               fi
-              export PYROMB_ROOT=/work/pyromb PYTHONPATH=/work/pyromb/src:/work/reader/src:/usr/share/qgis/python:/usr/share/qgis/python/plugins:${PYTHONPATH:-} RUNOFF_MODEL_PLUGIN=/work/packaged
-              /usr/bin/python3 package.py
+              export PYROMB_ROOT=/work/pyromb-source RUNOFF_MODEL_PLUGIN=/work/packaged
+              export PYTHONPATH="/usr/share/qgis/python:/usr/share/qgis/python/plugins${PYTHONPATH:+:$PYTHONPATH}"
               /usr/bin/python3 -m zipfile -e runoff_model.zip packaged
+              /usr/bin/python3 tests/check_processing.py --bundled
+              /usr/bin/python3 tests/check_selection.py
+              export PYTHONPATH="/work/pyromb-source/src:/work/reader/src:$PYTHONPATH"
               /usr/bin/python3 tests/check_processing.py
               PYTHONPATH="/work/packaged:$PYTHONPATH" /usr/bin/python3 tests/check_project_setup.py
               sha256sum runoff_model.zip
             '
-      - uses: actions/upload-artifact@v4
-        with:
-          name: runoff-model-qgis-${{ matrix.major }}
-          path: runoff_model.zip
-          if-no-files-found: error

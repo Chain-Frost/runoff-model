@@ -19,17 +19,9 @@ __copyright__ = '(C) 2025 by Tom Norman'
 
 __revision__ = '$Format:%H$'
 
-import os
-import sys
-import inspect
+from qgis.core import QgsApplication
 
-from qgis.core import QgsProcessingAlgorithm, QgsApplication
 from .runoff_model_provider import RunoffModelProvider
-
-cmd_folder = os.path.split(inspect.getfile(inspect.currentframe()))[0]
-
-if cmd_folder not in sys.path:
-    sys.path.insert(0, cmd_folder)
 
 
 class RunoffModelPlugin(object):
