@@ -7,7 +7,7 @@ Use **Processing → Toolbox → Runoff Model Builder** with QGIS 3.40+ or QGIS 
 1. Download the **runoff-model** artifact from a successful [Processing run](https://github.com/Chain-Frost/runoff-model/actions/workflows/processing.yml). Extract the GitHub artifact to get `runoff_model.zip`. Leave that ZIP intact.
 2. Back up your plugin and project, disable the old trial PyRomb provider and use **Plugins → Manage and Install Plugins → Install from ZIP**. Enable Runoff Model Builder and restart QGIS.
 
-Use a QGIS Python environment with Python 3.11+, NumPy and GDAL. PyRomb 0.4.0
+Use a QGIS Python environment with Python 3.11+, NumPy and GDAL. PyRomb 0.5.0
 is included as source with its MIT licence. No separate PyRomb installation
 is required. The plugin uses the PyRomb visible to QGIS if it has a strictly
 newer stable `X.Y.Z` version, the same authoring API generation and the required
@@ -17,6 +17,15 @@ happens once when the provider loads. Restart QGIS after changing packages.
 Processing feedback records the PyRomb version and source for each run.
 Record these with the model for reproducibility. A failed model run is never
 retried with another implementation.
+
+## Review and map a model with an agent
+
+Use the [QGIS MCP workflow](AGENT_WORKFLOW.md) to load a model into an open
+project, show inferred values and connectivity issues, compare edits and
+record a review decision. The reviewed export writes a CATG and a JSON
+manifest together. **Map PyRORB event results** checks the simulation
+against that manifest and the live GIS data before adding peak layers.
+These optional algorithms leave the ordinary Build RORB workflow available.
 
 ## Build a catchment
 
@@ -28,7 +37,7 @@ retried with another implementation.
 | Combined model | One saved GeoPackage | Named tables on disk |
 | Split model | One folder with separate or grouped GeoPackages | Named tables in immediate GeoPackages, each role once |
 
-Individual inputs can mix suitable vector providers. Use a common projected metre CRS, single-part XY geometry, simple polygons without holes and the [documented fields](https://github.com/Chain-Frost/pyromb/blob/971a068bf823a0780a34332d65bb5786fe8136e0/documentation/gis-editing.md). Keep optional attributes null where unused. Supply **all** related tables needed by the selected model. The plugin cannot discover omitted controls from unrelated live layers. Selections must form a complete model. Provide the prescribed STM asset directory for live models using those files. Saved models resolve assets beside the file or within the split folder.
+Individual inputs can mix suitable vector providers. Use a common projected metre CRS, single-part XY geometry, simple polygons without holes and the [documented fields](https://github.com/Chain-Frost/pyromb/blob/5501cb17554ec366be2335c7b4ad11050cb8171a/documentation/gis-editing.md). Keep optional attributes null where unused. Supply **all** related tables needed by the selected model. The plugin cannot discover omitted controls from unrelated live layers. Selections must form a complete model. Provide the prescribed STM asset directory for live models using those files. Saved models resolve assets beside the file or within the split folder.
 
 Use **Load model layers and forms** to configure existing project layers or load a package. Existing customisations are preserved by default. **Reset model styles and forms** replaces them. Save the project to retain forms. GeoPackage templates are optional. Create a split template in a fresh folder. Save model edits before using a disk input.
 

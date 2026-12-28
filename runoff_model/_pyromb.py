@@ -31,7 +31,20 @@ def _select() -> tuple[ModuleType, str]:
         gis = import_module("pyromb.core.gis.geopackage")
         for module, names in (
             (installed, ("Builder", "Catchment", "Traveller", "URBS", "VectorLayer")),
-            (gis, ("read_layers", "read_model", "create_template", "LayerData")),
+            (
+                gis,
+                (
+                    "read_layers",
+                    "read_model",
+                    "create_template",
+                    "LayerData",
+                    "load_layers",
+                ),
+            ),
+            (
+                import_module("pyromb.review"),
+                ("review_model", "diagnostics_for_layers"),
+            ),
         ):
             if not all(callable(getattr(module, name, None)) for name in names):
                 return bundled, "bundled, incomplete installed API"

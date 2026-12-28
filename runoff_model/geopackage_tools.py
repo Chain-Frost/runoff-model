@@ -1,15 +1,19 @@
+import json
 from pathlib import Path
 
 from qgis.core import (
     Qgis,
     QgsCoordinateReferenceSystem,
+    QgsCoordinateTransform,
     QgsProcessingAlgorithm,
     QgsProcessingException,
+    QgsProcessingOutputString,
     QgsProcessingParameterBoolean,
     QgsProcessingParameterCrs,
     QgsProcessingParameterFileDestination,
     QgsProcessingParameterFolderDestination,
     QgsProcessingParameterVectorLayer,
+    QgsRectangle,
 )
 
 from ._pyromb import report_backend
@@ -133,6 +137,7 @@ class Load(Algorithm):
 
     def initAlgorithm(self, configuration=None):
         add_model_parameters(self)
+        self.addOutput(QgsProcessingOutputString("SUMMARY", "Loaded model (JSON)"))
         for key, label, source_type, _ in SPATIAL.values():
             self.addParameter(
                 QgsProcessingParameterVectorLayer(
@@ -166,12 +171,13 @@ class Load(Algorithm):
             if is_supplied(parameters, definition[0])
         }
         reset = self.parameterAsBool(parameters, "RESET", context)
+        before = set(project.mapLayers())
         if path is not None:
             if selected:
                 raise QgsProcessingException(
                     "Choose either a GeoPackage model or existing project layers."
                 )
-            load_layers(project, path, reset=reset)
+            layers = load_layers(project, path, reset=reset)
         else:
             if not selected:
                 raise QgsProcessingException(
@@ -186,7 +192,66 @@ class Load(Algorithm):
                     )
                 layers[name] = layer
             configure_layers(project, layers, reset=reset)
-        return {}
+        summary = loaded_summary(project, layers, before, reset)
+        feedback.pushInfo(
+            f"Configured {len(layers)} layers in {summary['project_crs']}."
+        )
+        return {"SUMMARY": json.dumps(summary, allow_nan=False)}
+
+
+def loaded_summary(project, layers, before, reset):
+    """Describe only the affected layers. Never expose connection strings."""
+    ids = {layer.id() for layer in layers.values()}
+    result = {}
+    warnings = []
+    total = QgsRectangle()
+    for role, layer in layers.items():
+        extent = None
+        if layer.isSpatial() and layer.featureCount() != 0:
+            try:
+                transform = QgsCoordinateTransform(layer.crs(), project.crs(), project)
+                if not transform.isValid():
+                    raise ValueError("Unknown coordinate system")
+                bounds = transform.transformBoundingBox(layer.extent())
+                if not bounds.isFinite():
+                    raise ValueError("Non-finite extent")
+                total.combineExtentWith(bounds)
+                extent = [
+                    bounds.xMinimum(),
+                    bounds.yMinimum(),
+                    bounds.xMaximum(),
+                    bounds.yMaximum(),
+                ]
+            except Exception as exc:
+                warnings.append(f"Could not transform {role} extent: {exc}")
+        result[role] = {
+            "id": layer.id(),
+            "name": layer.name(),
+            "count": layer.featureCount(),
+            "provider": layer.providerType(),
+            "new": layer.id() not in before,
+            "crs": layer.crs().authid(),
+            "extent": extent,
+            "modified": layer.isModified(),
+        }
+    relations = sorted(
+        key
+        for key, relation in project.relationManager().relations().items()
+        if relation.referencingLayerId() in ids
+        and relation.referencedLayerId() in ids
+        and relation.isValid()
+    )
+    return {
+        "schema": "runoff_model.load.v1",
+        "layers": result,
+        "relations": relations,
+        "project_crs": project.crs().authid(),
+        "reset": reset,
+        "warnings": warnings,
+        "extent": None
+        if total.isNull()
+        else [total.xMinimum(), total.yMinimum(), total.xMaximum(), total.yMaximum()],
+    }
 
 
 class Validate(Algorithm):

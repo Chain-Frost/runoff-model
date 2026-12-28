@@ -8,7 +8,7 @@ from shutil import copytree, ignore_patterns
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
-BUNDLED_VERSION = "0.4.0"
+BUNDLED_VERSION = "0.5.0"
 
 
 def check_worker(expected_origin: str, expected_version: str) -> None:
@@ -78,14 +78,15 @@ def run_worker(
 def check_selection(plugin: Path) -> None:
     bundled = plugin / "runoff_model" / "_vendor" / "pyromb"
     cases = (
-        ("compatible-newer", "0.10.0", 1, None, "installed"),
-        ("compatible-equal", BUNDLED_VERSION, 1, None, "bundled"),
-        ("compatible-older", "0.3.9", 1, None, "bundled"),
-        ("missing-api-marker", "0.4.1", None, None, "bundled"),
-        ("incompatible-api-marker", "0.4.1", 2, None, "bundled"),
-        ("prerelease", "0.4.1rc1", 1, None, "bundled"),
-        ("broken-import", "0.4.1", 1, "import", "bundled"),
-        ("missing-read-layers", "0.4.1", 1, "read_layers", "bundled"),
+        ("compatible-newer", "0.10.0", 2, None, "installed"),
+        ("compatible-equal", BUNDLED_VERSION, 2, None, "bundled"),
+        ("compatible-older", "0.3.9", 2, None, "bundled"),
+        ("missing-api-marker", "0.5.1", None, None, "bundled"),
+        ("incompatible-api-marker", "0.5.1", 1, None, "bundled"),
+        ("prerelease", "0.5.1rc1", 2, None, "bundled"),
+        ("broken-import", "0.5.1", 2, "import", "bundled"),
+        ("missing-review", "0.5.1", 2, "review", "bundled"),
+        ("missing-read-layers", "0.5.1", 2, "read_layers", "bundled"),
     )
 
     with TemporaryDirectory() as temporary:
@@ -105,6 +106,8 @@ def check_selection(plugin: Path) -> None:
                     init.write(f"QGIS_AUTHORING_API = {api}\n")
                 if defect == "import":
                     init.write("raise ImportError('broken installed PyRomb')\n")
+            if defect == "review":
+                (package / "review.py").unlink()
             if defect == "read_layers":
                 geopackage = package / "core" / "gis" / "geopackage.py"
                 with geopackage.open("a", encoding="utf-8") as module:
