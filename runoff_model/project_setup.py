@@ -292,9 +292,12 @@ def preflight_layers(project, layers, new_layers=()):
 def applicable_relations(layers):
     """Optional joins are available only when both fields exist."""
     for child, field, parent, key, name in RELATIONS:
-        if (child in layers and parent in layers
-                and field in layers[child].fields().names()
-                and key in layers[parent].fields().names()):
+        if (
+            child in layers
+            and parent in layers
+            and field in layers[child].fields().names()
+            and key in layers[parent].fields().names()
+        ):
             yield child, field, parent, key, name
 
 

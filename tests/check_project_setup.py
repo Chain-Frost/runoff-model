@@ -15,6 +15,7 @@ from qgis.core import (
     QgsSingleSymbolRenderer,
     QgsVectorLayer,
 )
+
 from runoff_model.project_setup import configure_layers
 
 
@@ -95,7 +96,14 @@ def check():
         (missing, "missing fields"),
         (unattached, "current project"),
     ]:
-        assert_refused(project, {"reaches": reaches, ("centroids" if invalid is missing else "basins"): invalid}, error)
+        assert_refused(
+            project,
+            {
+                "reaches": reaches,
+                ("centroids" if invalid is missing else "basins"): invalid,
+            },
+            error,
+        )
         assert tabs(reaches) == ["Local form"]
         assert len(project.relationManager().relations()) == 1
 

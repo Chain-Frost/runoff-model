@@ -99,7 +99,9 @@ def check_model(project, source, split, output):
     )
     gauge = confluences.editorWidgetSetup(confluences.fields().indexFromName("gauge"))
     assert {"Dummy": 2} in gauge.config()["map"]
-    assert reaches.renderer().symbol().color().name() == (existing_reach_color or "#1d6396")
+    assert reaches.renderer().symbol().color().name() == (
+        existing_reach_color or "#1d6396"
+    )
     assert all(
         relation.isValid()
         for relation in project.relationManager().relations().values()
@@ -234,6 +236,7 @@ def check_advanced(project, pyromb_root, root):
         build_example(split, example)
         model = read_model(split)
         from check_sources import compare_advanced
+
         compare_advanced(run, project, split, model.render().encode("ascii"))
         assert [operation.code for operation in model.operations] == expected_codes
         groups = {
@@ -281,8 +284,8 @@ def main():
         str(Path(QgsApplication.pkgDataPath()) / "python" / "plugins"),
     ]
     from processing.core.Processing import Processing
-
     from qgis.PyQt.QtCore import QT_VERSION_STR
+
     print(f"QGIS {Qgis.QGIS_VERSION}, Qt {QT_VERSION_STR}", flush=True)
     if "MAJOR" in os.environ:
         major = int(os.environ["MAJOR"])
@@ -305,6 +308,7 @@ def main():
             current = root / "current"
             check_legacy(project, fixtures, current)
             from check_sources import check_sources
+
             check_sources(run, project, fixtures, root)
             if original := os.environ.get("RUNOFF_MODEL_ORIGINAL"):
                 baseline = root / "original"
@@ -319,12 +323,23 @@ def main():
                     check=True,
                 )
                 from dataclasses import replace
+
                 from pyrorb._codec.catg import parse_catg
+
                 old = parse_catg((baseline / "legacy-rorb.cat").read_bytes()).model
                 new = parse_catg((current / "legacy-rorb.cat").read_bytes()).model
                 # The ordered writer supplies the title and outlet name.
-                assert replace(new, title=old.title, print_locations=old.print_locations) == old
-                assert len(old.print_locations) == len(new.print_locations) == 1
+                assert (
+                    replace(new, title=old.title, print_locations=old.print_locations)
+                    == old
+                )
+                assert (old.title, new.title) == ("REACH", "QGIS catchment")
+                assert [(x.identifier, x.label) for x in old.print_locations] == [
+                    ("print_1", "")
+                ]
+                assert [(x.identifier, x.label) for x in new.print_locations] == [
+                    ("print_1", "c1")
+                ]
                 for actual in (current / "legacy.vec", current / "legacy.cat"):
                     assert (
                         actual.read_bytes() == (baseline / actual.name).read_bytes()
@@ -342,9 +357,7 @@ def main():
         plugin.unload()
     print(f"Runoff Model Processing smoke passed in QGIS {Qgis.QGIS_VERSION}")
     if original:
-        print(
-            "Legacy RORB routing data and URBS file bytes match upstream"
-        )
+        print("Legacy RORB routing data and URBS file bytes match upstream")
 
 
 if __name__ == "__main__":

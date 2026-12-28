@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-
 """
 /***************************************************************************
  *                                                                         *
@@ -11,18 +9,18 @@
  ***************************************************************************/
 """
 
-__author__ = 'Lindsay Millard'
-__date__ = '2025-08-20'
-__copyright__ = '(C) 2025 by Tom Norman'
+__author__ = "Lindsay Millard"
+__date__ = "2025-08-20"
+__copyright__ = "(C) 2025 by Tom Norman"
 
 # This will get replaced with a git SHA1 when you do a git archive
 
-__revision__ = '$Format:%H$'
+__revision__ = "$Format:%H$"
 
-from pathlib import Path
 import os
+from pathlib import Path
 
-from qgis.PyQt.QtCore import QCoreApplication
+import pyromb
 from qgis.core import (
     Qgis,
     QgsProcessingAlgorithm,
@@ -30,9 +28,10 @@ from qgis.core import (
     QgsProcessingParameterFeatureSource,
     QgsProcessingParameterFileDestination,
 )
-from .publication import publish
+from qgis.PyQt.QtCore import QCoreApplication
+
 from .custom_types.qvector_layer import QVectorLayer
-import pyromb
+from .publication import publish
 
 
 class BuildUrbsAlgorithm(QgsProcessingAlgorithm):
@@ -44,11 +43,11 @@ class BuildUrbsAlgorithm(QgsProcessingAlgorithm):
     # used when calling the algorithm from another algorithm, or when calling
     # from the QGIS console.
 
-    IN_REACH = 'IN_REACH'
-    IN_BASIN = 'IN_BASIN'
-    IN_CENTROID = 'IN_CENTROID'
-    IN_CONFLUENCE = 'IN_CONFLUENCE'
-    OUTPUT = 'OUTPUT'
+    IN_REACH = "IN_REACH"
+    IN_BASIN = "IN_BASIN"
+    IN_CENTROID = "IN_CENTROID"
+    IN_CONFLUENCE = "IN_CONFLUENCE"
+    OUTPUT = "OUTPUT"
 
     def initAlgorithm(self, config):
         """
@@ -59,40 +58,40 @@ class BuildUrbsAlgorithm(QgsProcessingAlgorithm):
         self.addParameter(
             QgsProcessingParameterFeatureSource(
                 self.IN_REACH,
-                self.tr('Reach layer'),
-                [Qgis.ProcessingSourceType.VectorLine]
+                self.tr("Reach layer"),
+                [Qgis.ProcessingSourceType.VectorLine],
             )
         )
 
         self.addParameter(
             QgsProcessingParameterFeatureSource(
                 self.IN_BASIN,
-                self.tr('Basin layer'),
-                [Qgis.ProcessingSourceType.VectorPolygon]
+                self.tr("Basin layer"),
+                [Qgis.ProcessingSourceType.VectorPolygon],
             )
         )
 
         self.addParameter(
             QgsProcessingParameterFeatureSource(
                 self.IN_CENTROID,
-                self.tr('Centroid layer'),
-                [Qgis.ProcessingSourceType.VectorPoint]
+                self.tr("Centroid layer"),
+                [Qgis.ProcessingSourceType.VectorPoint],
             )
         )
 
         self.addParameter(
             QgsProcessingParameterFeatureSource(
                 self.IN_CONFLUENCE,
-                self.tr('Confluence layer'),
-                [Qgis.ProcessingSourceType.VectorPoint]
+                self.tr("Confluence layer"),
+                [Qgis.ProcessingSourceType.VectorPoint],
             )
         )
 
         self.addParameter(
             QgsProcessingParameterFileDestination(
                 self.OUTPUT,
-                self.tr('URBS vector file (.vec)'),
-                self.tr('URBS vector (*.vec)')
+                self.tr("URBS vector file (.vec)"),
+                self.tr("URBS vector (*.vec)"),
             )
         )
 
@@ -126,50 +125,54 @@ class BuildUrbsAlgorithm(QgsProcessingAlgorithm):
         urbs_model = pyromb.URBS(model_name)
         urbs_vector = traveller.getVector(urbs_model)
 
-        # split to vector into .vec and .cat strings. 
+        # split to vector into .vec and .cat strings.
         vec_content, cat_content = urbs_model.splitVector(urbs_vector)
-        
+
         target = Path(sink)
         if target.suffix.lower() != ".vec":
             raise QgsProcessingException("Choose a .vec output for URBS.")
         cat_file = target.with_suffix(".cat")
-        publish({
-            target: vec_content.replace("\n", os.linesep).encode("utf-8"),
-            cat_file: cat_content.replace("\n", os.linesep).encode("utf-8"),
-        })
+        publish(
+            {
+                target: vec_content.replace("\n", os.linesep).encode("utf-8"),
+                cat_file: cat_content.replace("\n", os.linesep).encode("utf-8"),
+            }
+        )
 
-        feedback.pushInfo(f'Generated URBS files:')
-        feedback.pushInfo(f'  Vector file: {sink}')
-        feedback.pushInfo(f'  Catchment data file: {cat_file}')
+        feedback.pushInfo("Generated URBS files:")
+        feedback.pushInfo(f"  Vector file: {sink}")
+        feedback.pushInfo(f"  Catchment data file: {cat_file}")
 
         return {self.OUTPUT: sink}
 
     def name(self):
-        return 'Build URBS'
+        return "Build URBS"
 
     def displayName(self):
         return self.tr(self.name())
 
     def group(self):
-         return self.tr(self.groupId())
+        return self.tr(self.groupId())
 
     def groupId(self):
-        return ''
+        return ""
 
     def shortHelpString(self):
-        return self.tr("Build URBS model files from GIS layers representing catchment reaches, basins, centroids, and confluences.\n\n"
-                       "Input layers:\n"
-                       "- Reach layer: Line features representing stream reaches with length and slope attributes\n"
-                       "- Basin layer: Polygon features representing catchment basins with area and imperviousness\n"
-                       "- Centroid layer: Point features representing basin centroids\n"
-                       "- Confluence layer: Point features representing stream confluences\n\n"
-                       "The algorithm generates two files:\n"
-                       "- .vec file: Contains URBS command sequence (RAIN, ADD RAIN, STORE, GET, etc.)\n"
-                       "- .cat file: Contains subcatchment data in CSV format\n\n"
-                       "Both files are required for URBS hydrological modeling.")
+        return self.tr(
+            "Build URBS model files from GIS layers representing catchment reaches, basins, centroids, and confluences.\n\n"
+            "Input layers:\n"
+            "- Reach layer: Line features representing stream reaches with length and slope attributes\n"
+            "- Basin layer: Polygon features representing catchment basins with area and imperviousness\n"
+            "- Centroid layer: Point features representing basin centroids\n"
+            "- Confluence layer: Point features representing stream confluences\n\n"
+            "The algorithm generates two files:\n"
+            "- .vec file: Contains URBS command sequence (RAIN, ADD RAIN, STORE, GET, etc.)\n"
+            "- .cat file: Contains subcatchment data in CSV format\n\n"
+            "Both files are required for URBS hydrological modeling."
+        )
 
     def tr(self, string):
-        return QCoreApplication.translate('Processing', string)
+        return QCoreApplication.translate("Processing", string)
 
     def createInstance(self):
         return BuildUrbsAlgorithm()

@@ -24,4 +24,6 @@ def publish(outputs: dict[Path, bytes]) -> None:
                     rollback.callback(path.unlink, missing_ok=True)
                 rollback.pop_all()
     except OSError as error:
-        raise QgsProcessingException(f"Cannot safely create model files: {error}") from error
+        raise QgsProcessingException(
+            f"Cannot safely create model files: {error}"
+        ) from error

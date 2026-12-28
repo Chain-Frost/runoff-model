@@ -133,7 +133,9 @@ class Load(Algorithm):
         add_model_parameters(self)
         for key, label, source_type, _ in SPATIAL.values():
             self.addParameter(
-                QgsProcessingParameterVectorLayer(key, label, [source_type], optional=True)
+                QgsProcessingParameterVectorLayer(
+                    key, label, [source_type], optional=True
+                )
             )
         for key, label in TABLES.values():
             self.addParameter(
@@ -142,7 +144,9 @@ class Load(Algorithm):
                 )
             )
         self.addParameter(
-            QgsProcessingParameterBoolean("RESET", "Reset model styles and forms", False)
+            QgsProcessingParameterBoolean(
+                "RESET", "Reset model styles and forms", False
+            )
         )
 
     def run_task(self, parameters, context, feedback):
@@ -155,7 +159,8 @@ class Load(Algorithm):
             )
         path = model_path(self, parameters, context, required=False)
         selected = {
-            name: definition[0] for name, definition in (SPATIAL | TABLES).items()
+            name: definition[0]
+            for name, definition in (SPATIAL | TABLES).items()
             if is_supplied(parameters, definition[0])
         }
         reset = self.parameterAsBool(parameters, "RESET", context)
@@ -167,12 +172,16 @@ class Load(Algorithm):
             load_layers(project, path, reset=reset)
         else:
             if not selected:
-                raise QgsProcessingException("Choose a GeoPackage model or existing project layers.")
+                raise QgsProcessingException(
+                    "Choose a GeoPackage model or existing project layers."
+                )
             layers = {}
             for name, key in selected.items():
                 layer = self.parameterAsVectorLayer(parameters, key, context)
                 if layer is None or project.mapLayer(layer.id()) is None:
-                    raise QgsProcessingException(f"Choose an existing project layer for {name}.")
+                    raise QgsProcessingException(
+                        f"Choose an existing project layer for {name}."
+                    )
                 layers[name] = layer
             configure_layers(project, layers, reset=reset)
         return {}

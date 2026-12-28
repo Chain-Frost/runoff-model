@@ -15,10 +15,30 @@ from qgis.core import (
 )
 
 SPATIAL = {
-    "reaches": ("IN_REACH", "Reach", Qgis.ProcessingSourceType.VectorLine, Qgis.WkbType.LineString),
-    "basins": ("IN_BASIN", "Basin", Qgis.ProcessingSourceType.VectorPolygon, Qgis.WkbType.Polygon),
-    "centroids": ("IN_CENTROID", "Centroid", Qgis.ProcessingSourceType.VectorPoint, Qgis.WkbType.Point),
-    "confluences": ("IN_CONFLUENCE", "Confluence", Qgis.ProcessingSourceType.VectorPoint, Qgis.WkbType.Point),
+    "reaches": (
+        "IN_REACH",
+        "Reach",
+        Qgis.ProcessingSourceType.VectorLine,
+        Qgis.WkbType.LineString,
+    ),
+    "basins": (
+        "IN_BASIN",
+        "Basin",
+        Qgis.ProcessingSourceType.VectorPolygon,
+        Qgis.WkbType.Polygon,
+    ),
+    "centroids": (
+        "IN_CENTROID",
+        "Centroid",
+        Qgis.ProcessingSourceType.VectorPoint,
+        Qgis.WkbType.Point,
+    ),
+    "confluences": (
+        "IN_CONFLUENCE",
+        "Confluence",
+        Qgis.ProcessingSourceType.VectorPoint,
+        Qgis.WkbType.Point,
+    ),
 }
 TABLES = {
     "controls": ("IN_CONTROLS", "Controls"),
@@ -43,8 +63,12 @@ def backend():
             "Install the GIS-capable PyRomb and its dependencies in the QGIS Python environment. "
             f"{error}"
         ) from error
-    if not all(hasattr(geopackage, attr) for attr in ("read_layers", "LayerData", "read_model")):
-        raise QgsProcessingException("Update PyRomb in QGIS to a build supporting read_layers.")
+    if not all(
+        hasattr(geopackage, attr) for attr in ("read_layers", "LayerData", "read_model")
+    ):
+        raise QgsProcessingException(
+            "Update PyRomb in QGIS to a build supporting read_layers."
+        )
     return geopackage
 
 
@@ -61,7 +85,9 @@ def add_model_parameters(algorithm):
     )
     algorithm.addParameter(
         QgsProcessingParameterFile(
-            "MODEL", "Split model folder", behavior=Qgis.ProcessingFileParameterBehavior.Folder,
+            "MODEL",
+            "Split model folder",
+            behavior=Qgis.ProcessingFileParameterBehavior.Folder,
             optional=True,
         )
     )
@@ -70,7 +96,9 @@ def add_model_parameters(algorithm):
 def add_authoring_parameters(algorithm):
     for key, label, source_type, _ in SPATIAL.values():
         algorithm.addParameter(
-            QgsProcessingParameterFeatureSource(key, label, [source_type], optional=True)
+            QgsProcessingParameterFeatureSource(
+                key, label, [source_type], optional=True
+            )
         )
     for key, label in TABLES.values():
         algorithm.addParameter(
@@ -80,8 +108,10 @@ def add_authoring_parameters(algorithm):
         )
     algorithm.addParameter(
         QgsProcessingParameterFile(
-            ASSET_DIRECTORY, "Prescribed STM asset directory",
-            behavior=Qgis.ProcessingFileParameterBehavior.Folder, optional=True,
+            ASSET_DIRECTORY,
+            "Prescribed STM asset directory",
+            behavior=Qgis.ProcessingFileParameterBehavior.Folder,
+            optional=True,
         )
     )
     add_model_parameters(algorithm)
@@ -134,11 +164,14 @@ def _coordinates(feature, expected, where):
     shape = feature.geometry()
     if shape.isEmpty():
         raise QgsProcessingException(f"{where}: missing geometry.")
-    if shape.wkbType() == QgsWkbTypes.multiType(expected):
-        if len(shape.asGeometryCollection()) != 1 or not shape.convertToSingleType():
-            raise QgsProcessingException(f"{where}: multipart geometry is unsupported.")
+    if shape.wkbType() == QgsWkbTypes.multiType(expected) and (
+        len(shape.asGeometryCollection()) != 1 or not shape.convertToSingleType()
+    ):
+        raise QgsProcessingException(f"{where}: multipart geometry is unsupported.")
     if shape.wkbType() != expected:
-        raise QgsProcessingException(f"{where}: expected single-part {expected.name} XY geometry.")
+        raise QgsProcessingException(
+            f"{where}: expected single-part {expected.name} XY geometry."
+        )
     if expected == Qgis.WkbType.Polygon and len(shape.asPolygon()) != 1:
         raise QgsProcessingException(f"{where}: polygon holes are unsupported.")
     if not shape.isGeosValid():
@@ -146,7 +179,7 @@ def _coordinates(feature, expected, where):
     return [(vertex.x(), vertex.y()) for vertex in shape.vertices()]
 
 
-def _layer_data(source, name, expected, geopackage):
+def _layer_data(source, name, expected, geopackage, feedback):
     crs = ""
     if expected is None:
         if source.wkbType() != Qgis.WkbType.NoGeometry:
@@ -162,10 +195,15 @@ def _layer_data(source, name, expected, geopackage):
         QgsFeatureRequest(), Qgis.ProcessingFeatureSourceFlag.SkipGeometryValidityChecks
     )
     for feature in features:
-        rows.append({
-            key: value for key, value in zip(fields, feature.attributes())
-            if not QgsVariantUtils.isNull(value)
-        })
+        if feedback.isCanceled():
+            raise QgsProcessingException("Model preparation cancelled.")
+        rows.append(
+            {
+                key: value
+                for key, value in zip(fields, feature.attributes())
+                if not QgsVariantUtils.isNull(value)
+            }
+        )
         if expected is not None:
             xy.append(_coordinates(feature, expected, f"{name} feature {feature.id()}"))
     return geopackage.LayerData(rows=rows, xy=xy, crs=crs)
@@ -185,10 +223,14 @@ def read_authoring_model(algorithm, parameters, context, feedback):
         return geopackage.read_model(path)
 
     if not all(is_supplied(parameters, item[0]) for item in SPATIAL.values()):
-        raise QgsProcessingException("Provide all four individual layers or a GeoPackage model.")
+        raise QgsProcessingException(
+            "Provide all four individual layers or a GeoPackage model."
+        )
     directory = Path(directory_setting).resolve() if directory_setting else None
     if directory is not None and not directory.is_dir():
-        raise QgsProcessingException(f"Prescribed STM asset directory does not exist: {directory}")
+        raise QgsProcessingException(
+            f"Prescribed STM asset directory does not exist: {directory}"
+        )
 
     layers = {}
     legacy_schema = True
@@ -200,16 +242,19 @@ def read_authoring_model(algorithm, parameters, context, feedback):
         if source is None:
             raise QgsProcessingException(f"Cannot open the {name} source.")
         expected = SPATIAL[name][3] if name in SPATIAL else None
-        layers[name] = _layer_data(source, name, expected, geopackage)
+        layers[name] = _layer_data(source, name, expected, geopackage, feedback)
         model_fields = set(source.fields().names()) & geopackage.FIELDS[name].keys()
         legacy_schema &= name in SPATIAL and model_fields <= _LEGACY_FIELDS[name]
 
     legacy_slopes = legacy_schema and any(
-        row.get("t") == 1 and row.get("s") not in (None, 0) for row in layers["reaches"].rows
+        row.get("t") == 1 and row.get("s") not in (None, 0)
+        for row in layers["reaches"].rows
     )
     if legacy_slopes:
         feedback.pushWarning(
             "Legacy natural reaches have nonzero s values. RORB uses the natural reach type "
             "without a slope parameter."
         )
-    return geopackage.read_layers(layers, directory=directory, legacy_natural_slopes=legacy_slopes)
+    return geopackage.read_layers(
+        layers, directory=directory, legacy_natural_slopes=legacy_slopes
+    )

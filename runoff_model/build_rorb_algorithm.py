@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-
 """
 /***************************************************************************
  *                                                                         *
@@ -11,23 +9,23 @@
  ***************************************************************************/
 """
 
-__author__ = 'Tom Norman'
-__date__ = '2023-06-15'
-__copyright__ = '(C) 2025 by Tom Norman'
+__author__ = "Tom Norman"
+__date__ = "2023-06-15"
+__copyright__ = "(C) 2025 by Tom Norman"
 
 # This will get replaced with a git SHA1 when you do a git archive
 
-__revision__ = '$Format:%H$'
+__revision__ = "$Format:%H$"
 
 from pathlib import Path
 
-from qgis.PyQt.QtCore import QCoreApplication
 from qgis.core import (
     Qgis,
     QgsProcessingAlgorithm,
     QgsProcessingException,
     QgsProcessingParameterFileDestination,
 )
+from qgis.PyQt.QtCore import QCoreApplication
 
 from .publication import publish
 from .rorb_inputs import add_authoring_parameters, is_supplied, read_authoring_model
@@ -42,17 +40,18 @@ class BuildRorbAlgorithm(QgsProcessingAlgorithm):
     # used when calling the algorithm from another algorithm, or when
     # calling from the QGIS console.
 
-    OUTPUT = 'OUTPUT'
-    IN_REACH = 'IN_REACH'
-    IN_BASIN = 'IN_BASIN'
-    IN_CENTROID = 'IN_CENTROID'
-    IN_CONFLUENCE = 'IN_CONFLUENCE'
+    OUTPUT = "OUTPUT"
+    IN_REACH = "IN_REACH"
+    IN_BASIN = "IN_BASIN"
+    IN_CENTROID = "IN_CENTROID"
+    IN_CONFLUENCE = "IN_CONFLUENCE"
 
     def initAlgorithm(self, config=None):
         add_authoring_parameters(self)
         self.addParameter(
             QgsProcessingParameterFileDestination(
-                self.OUTPUT, self.tr("Catchment file"),
+                self.OUTPUT,
+                self.tr("Catchment file"),
                 "RORB Graphical (*.catg);;RORB Graphical with legacy extension (*.cat)",
             )
         )
@@ -73,9 +72,14 @@ class BuildRorbAlgorithm(QgsProcessingAlgorithm):
             if sink.suffix.lower() == ".cat" and any(
                 is_supplied(parameters, key) for key in ("GPKG", "MODEL")
             ):
-                raise QgsProcessingException("Choose a .catg output for a GeoPackage model.")
+                raise QgsProcessingException(
+                    "Choose a .catg output for a GeoPackage model."
+                )
             model = read_authoring_model(self, parameters, context, feedback)
-            publish({sink: model.render().encode("ascii")})
+            data = model.render().encode("ascii")
+            if feedback.isCanceled():
+                raise QgsProcessingException("Export cancelled.")
+            publish({sink: data})
         except QgsProcessingException:
             raise
         except Exception as error:
@@ -90,7 +94,7 @@ class BuildRorbAlgorithm(QgsProcessingAlgorithm):
         lowercase alphanumeric characters only and no spaces or other
         formatting characters.
         """
-        return 'Build RORB'
+        return "Build RORB"
 
     def displayName(self):
         """
@@ -114,10 +118,10 @@ class BuildRorbAlgorithm(QgsProcessingAlgorithm):
         contain lowercase alphanumeric characters only and no spaces or other
         formatting characters.
         """
-        return ''
+        return ""
 
     def tr(self, string):
-        return QCoreApplication.translate('Processing', string)
+        return QCoreApplication.translate("Processing", string)
 
     def createInstance(self):
         return BuildRorbAlgorithm()
