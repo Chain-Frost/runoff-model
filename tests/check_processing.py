@@ -4,6 +4,8 @@ import os
 import runpy
 import subprocess
 import sys
+from dataclasses import replace
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -51,6 +53,7 @@ def check_model(project, source, split, output):
     assert run(algorithm, kwargs, project)["OUTPUT"] == str(source)
 
     preloaded = set()
+    existing_reach_color = None
     if split:
         existing = QgsVectorLayer(
             str(source / "centroids.gpkg"), "Subarea centroids", "ogr"
@@ -65,6 +68,8 @@ def check_model(project, source, split, output):
             assert layer.isValid()
             project.addMapLayer(layer)
             preloaded.add(layer.id())
+            if table == "reaches":
+                existing_reach_color = layer.renderer().symbol().color().name()
     run("load_model", model_input, project)
     if split:
         assert len(project.mapLayers()) == 7 and existing.id() in project.mapLayers()
@@ -96,7 +101,9 @@ def check_model(project, source, split, output):
     )
     gauge = confluences.editorWidgetSetup(confluences.fields().indexFromName("gauge"))
     assert {"Dummy": 2} in gauge.config()["map"]
-    assert reaches.renderer().symbol().color().name() == "#1d6396"
+    assert reaches.renderer().symbol().color().name() == (
+        existing_reach_color or "#1d6396"
+    )
     assert all(
         relation.isValid()
         for relation in project.relationManager().relations().values()
@@ -196,7 +203,25 @@ def check_model(project, source, split, output):
     return catg
 
 
-def check_legacy(project, fixtures, output_directory):
+def compare_legacy_routing(legacy_bytes, processing_bytes):
+    from pyrorb._codec.catg import parse_catg
+
+    legacy = parse_catg(legacy_bytes).model
+    processing = parse_catg(processing_bytes).model
+    assert (legacy.title, processing.title) == ("REACH", "QGIS catchment")
+    assert [(x.identifier, x.label) for x in legacy.print_locations] == [
+        ("print_1", "")
+    ]
+    assert [(x.identifier, x.label) for x in processing.print_locations] == [
+        ("print_1", "c1")
+    ]
+    assert (
+        replace(processing, title=legacy.title, print_locations=legacy.print_locations)
+        == legacy
+    )
+
+
+def check_legacy(project, fixtures, output_directory, *, baseline=False):
     output_directory.mkdir()
     options = {
         "IN_REACH": str(fixtures / "reaches.shp"),
@@ -212,6 +237,49 @@ def check_legacy(project, fixtures, output_directory):
         assert run(name, {**options, "OUTPUT": output}, project)["OUTPUT"] == output
     for filename in ("legacy-rorb.cat", "legacy.vec", "legacy.cat"):
         assert (output_directory / filename).stat().st_size > 0
+
+    if baseline:
+        return
+
+    from runoff_model.custom_types.qvector_layer import QVectorLayer
+
+    from pyromb import RORB, Builder, Catchment, Traveller
+
+    default_path = Path(
+        run("Build RORB", {**options, "OUTPUT": "TEMPORARY_OUTPUT"}, project)["OUTPUT"]
+    )
+    assert default_path.suffix == ".catg"
+    default_bytes = default_path.read_bytes()
+    assert (output_directory / "legacy-rorb.cat").read_bytes() == default_bytes
+
+    vectors = {
+        key: QVectorLayer(QgsVectorLayer(path, key, "ogr"))
+        for key, path in options.items()
+    }
+    builder = Builder()
+    catchment = Catchment(
+        builder.confluence(vectors["IN_CONFLUENCE"]),
+        builder.basin(vectors["IN_CENTROID"], vectors["IN_BASIN"]),
+        builder.reach(vectors["IN_REACH"]),
+    )
+    catchment.connect()
+    direct_bytes = Traveller(catchment).getVector(RORB()).encode("ascii")
+    compare_legacy_routing(direct_bytes, default_bytes)
+
+    # Byte hashes from the original Qt 5 plugin at 6d18b7419c4b6b3b28b398ac64840ef14fb9932c.
+    for filename, expected in (
+        (
+            "legacy.vec",
+            "ffeee489dd2f661247c125a4ef2ff34c5a28d0b6a2108d22eb9362a8c553b013",
+        ),
+        (
+            "legacy.cat",
+            "947e392b98819b9a4aa018e72386b78dfff9afc1310ee3ee1ef9879d58b80b51",
+        ),
+    ):
+        assert (
+            sha256((output_directory / filename).read_bytes()).hexdigest() == expected
+        ), filename
 
 
 def check_advanced(project, pyromb_root, root):
@@ -230,6 +298,9 @@ def check_advanced(project, pyromb_root, root):
         grouped.mkdir()
         build_example(split, example)
         model = read_model(split)
+        from check_sources import compare_advanced
+
+        compare_advanced(run, project, split, model.render().encode("ascii"))
         assert [operation.code for operation in model.operations] == expected_codes
         groups = {
             "catchment": ("basins", "centroids"),
@@ -276,12 +347,13 @@ def main():
         str(Path(QgsApplication.pkgDataPath()) / "python" / "plugins"),
     ]
     from processing.core.Processing import Processing
+    from qgis.PyQt.QtCore import QT_VERSION_STR
 
-    legacy_only = os.environ.get("TEST_WITHOUT_RELATION_CONTEXT") == "1"
-    if legacy_only:
-        import qgis.core as core
-
-        del core.QgsRelationContext
+    print(f"QGIS {Qgis.QGIS_VERSION}, Qt {QT_VERSION_STR}", flush=True)
+    if "MAJOR" in os.environ:
+        major = int(os.environ["MAJOR"])
+        assert Qgis.QGIS_VERSION_INT // 10000 == major
+        assert int(QT_VERSION_STR.split(".")[0]) == (6 if major == 4 else 5)
     from runoff_model import classFactory
 
     Processing.initialize()
@@ -292,30 +364,15 @@ def main():
     fixtures = pyromb_root / "tests" / "data"
     try:
         if baseline_worker:
-            if legacy_only:
-                registry = QgsApplication.processingRegistry()
-                assert registry.algorithmById("runoff_model:validate_model") is None
-                assert "runoff_model.project_setup" not in sys.modules
-            check_legacy(project, fixtures, Path(sys.argv[3]))
+            check_legacy(project, fixtures, Path(sys.argv[3]), baseline=True)
             return
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
             current = root / "current"
             check_legacy(project, fixtures, current)
-            restricted = root / "legacy-only"
-            subprocess.run(
-                [
-                    sys.executable,
-                    str(Path(__file__).resolve()),
-                    "--legacy-baseline",
-                    str(plugin_root),
-                    str(restricted),
-                ],
-                env=dict(os.environ, TEST_WITHOUT_RELATION_CONTEXT="1"),
-                check=True,
-            )
-            for actual in current.iterdir():
-                assert actual.read_bytes() == (restricted / actual.name).read_bytes()
+            from check_sources import check_sources
+
+            check_sources(run, project, fixtures, root)
             if original := os.environ.get("RUNOFF_MODEL_ORIGINAL"):
                 baseline = root / "original"
                 subprocess.run(
@@ -328,7 +385,11 @@ def main():
                     ],
                     check=True,
                 )
-                for actual in current.iterdir():
+                compare_legacy_routing(
+                    (baseline / "legacy-rorb.cat").read_bytes(),
+                    (current / "legacy-rorb.cat").read_bytes(),
+                )
+                for actual in (current / "legacy.vec", current / "legacy.cat"):
                     assert (
                         actual.read_bytes() == (baseline / actual.name).read_bytes()
                     ), actual.name
@@ -345,9 +406,7 @@ def main():
         plugin.unload()
     print(f"Runoff Model Processing smoke passed in QGIS {Qgis.QGIS_VERSION}")
     if original:
-        print(
-            "Legacy RORB CAT and URBS VEC/CAT outputs match the original plugin byte for byte"
-        )
+        print("Legacy RORB routing data and URBS file bytes match upstream")
 
 
 if __name__ == "__main__":

@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-
 """
 /***************************************************************************
  Runoff Model Provider Tools
@@ -22,23 +20,24 @@
  ***************************************************************************/
 """
 
-__author__ = 'Tom Norman'
-__date__ = '2023-06-15'
-__copyright__ = '(C) 2025 by Tom Norman'
+__author__ = "Tom Norman"
+__date__ = "2023-06-15"
+__copyright__ = "(C) 2025 by Tom Norman"
 
 # This will get replaced with a git SHA1 when you do a git archive
 
-__revision__ = '$Format:%H$'
+__revision__ = "$Format:%H$"
+
+from pathlib import Path
 
 from qgis.core import QgsProcessingProvider
-from .build_rorb_algorithm import HAS_GPKG, BuildRorbAlgorithm
-from .build_urbs_algorithm import BuildUrbsAlgorithm
 from qgis.PyQt.QtGui import QIcon
-from . import resources
+
+from .build_rorb_algorithm import BuildRorbAlgorithm
+from .build_urbs_algorithm import BuildUrbsAlgorithm
 
 
 class RunoffModelProvider(QgsProcessingProvider):
-
     def __init__(self):
         """
         Default constructor.
@@ -50,7 +49,6 @@ class RunoffModelProvider(QgsProcessingProvider):
         Unloads the provider. Any tear-down steps required by the provider
         should be implemented here.
         """
-        pass
 
     def loadAlgorithms(self):
         """
@@ -58,9 +56,8 @@ class RunoffModelProvider(QgsProcessingProvider):
         """
         self.addAlgorithm(BuildRorbAlgorithm())
         self.addAlgorithm(BuildUrbsAlgorithm())
-        if not HAS_GPKG:
-            return
         from .geopackage_tools import Create, CreateSplit, Load, Validate
+
         for algorithm in (Create(), CreateSplit(), Load(), Validate()):
             self.addAlgorithm(algorithm)
 
@@ -70,7 +67,7 @@ class RunoffModelProvider(QgsProcessingProvider):
         string should be a unique, short, character only string, eg "qgis" or
         "gdal". This string should not be localised.
         """
-        return 'runoff_model'
+        return "runoff_model"
 
     def name(self):
         """
@@ -79,14 +76,14 @@ class RunoffModelProvider(QgsProcessingProvider):
 
         This string should be short (e.g. "Lastools") and localised.
         """
-        return self.tr('Runoff Model Builder')
+        return self.tr("Runoff Model Builder")
 
     def icon(self):
         """
         Should return a QIcon which is used for your provider inside
         the Processing toolbox.
         """
-        return QIcon(':/plugins/runoff_model/icon.png')
+        return QIcon(str(Path(__file__).with_name("icon.png")))
 
     def longName(self):
         """
