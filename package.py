@@ -1,20 +1,25 @@
-import os
-import zipfile
+"""Build the standalone Runoff Model Builder install ZIP from reviewed files."""
 
-def zip_directory(source_dir, output_filename):
-    with zipfile.ZipFile(output_filename, 'w', zipfile.ZIP_DEFLATED) as zipf:
-        for root, dirs, files in os.walk(source_dir):
-            # Exclude __pycache__ directories
-            dirs[:] = [d for d in dirs if d != '__pycache__']
-            for file in files:
-                if '__pycache__' not in file:
-                    file_path = os.path.join(root, file)
-                    # Include the root folder in the archive name
-                    arcname = os.path.relpath(file_path, os.path.dirname(source_dir))
-                    zipf.write(file_path, arcname)
+from pathlib import Path
+from zipfile import ZIP_DEFLATED, ZipFile
 
-source_directory = 'runoff_model'
-output_zip = 'runoff_model.zip'
+ROOT = Path(__file__).resolve().parent
 
-zip_directory(source_directory, output_zip)
-print(f"Zipped {source_directory} into {output_zip}, including the root folder.")
+
+def package(destination: Path) -> None:
+    """Include only the runtime modules, metadata, icon and licence."""
+    plugin = ROOT / "runoff_model"
+    paths = [
+        *sorted(plugin.glob("*.py")),
+        *sorted((plugin / "custom_types").glob("*.py")),
+        plugin / "metadata.txt",
+        plugin / "icon.png",
+    ]
+    with ZipFile(destination, "x", compression=ZIP_DEFLATED) as archive:
+        for path in paths:
+            archive.write(path, path.relative_to(ROOT))
+        archive.write(ROOT / "LICENSE", "runoff_model/LICENSE")
+
+
+if __name__ == "__main__":
+    package(Path("runoff_model.zip"))

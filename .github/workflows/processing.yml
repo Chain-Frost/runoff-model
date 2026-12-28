@@ -1,0 +1,46 @@
+name: QGIS Processing
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  qgis:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      QT_QPA_PLATFORM: offscreen
+      PYROMB_ROOT: ${{ github.workspace }}/pyromb
+      RUNOFF_MODEL_ORIGINAL: ${{ github.workspace }}/original
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 6d18b7419c4b6b3b28b398ac64840ef14fb9932c
+          path: original
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: Chain-Frost/pyromb
+          ref: 2786e0340864789db2c09d78dfdcd6206fc42e71
+          path: pyromb
+          persist-credentials: false
+      - name: Compare original and packaged workflows
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-qgis python3-pandas python3-matplotlib
+          /usr/bin/python3 package.py
+          /usr/bin/python3 -m zipfile -e runoff_model.zip packaged
+          export PYTHONPATH="$PYROMB_ROOT/src"
+          RUNOFF_MODEL_PLUGIN="$PWD/packaged" /usr/bin/python3 tests/check_processing.py
+          sha256sum runoff_model.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runoff-model-qgis
+          path: runoff_model.zip
+          if-no-files-found: error

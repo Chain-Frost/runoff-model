@@ -31,7 +31,7 @@ __copyright__ = '(C) 2025 by Tom Norman'
 __revision__ = '$Format:%H$'
 
 from qgis.core import QgsProcessingProvider
-from .build_rorb_algorithm import BuildRorbAlgorithm
+from .build_rorb_algorithm import HAS_GPKG, BuildRorbAlgorithm
 from .build_urbs_algorithm import BuildUrbsAlgorithm
 from qgis.PyQt.QtGui import QIcon
 from . import resources
@@ -58,6 +58,11 @@ class RunoffModelProvider(QgsProcessingProvider):
         """
         self.addAlgorithm(BuildRorbAlgorithm())
         self.addAlgorithm(BuildUrbsAlgorithm())
+        if not HAS_GPKG:
+            return
+        from .geopackage_tools import Create, CreateSplit, Load, Validate
+        for algorithm in (Create(), CreateSplit(), Load(), Validate()):
+            self.addAlgorithm(algorithm)
 
     def id(self):
         """

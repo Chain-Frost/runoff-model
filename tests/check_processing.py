@@ -1,0 +1,354 @@
+"""Exercise the Runoff Model plugin through the real headless QGIS Processing registry."""
+
+import os
+import runpy
+import subprocess
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from qgis.core import (
+    Qgis,
+    QgsApplication,
+    QgsFeature,
+    QgsGeometry,
+    QgsProcessingContext,
+    QgsProcessingException,
+    QgsProject,
+    QgsVectorLayer,
+    QgsWkbTypes,
+)
+from qgis.testing import start_app
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def run(name, options, project):
+    from processing import run as processing_run
+
+    context = QgsProcessingContext()
+    context.setProject(project)
+    return processing_run(f"runoff_model:{name}", options, context=context)
+
+
+def add_feature(layer, wkt, fields):
+    feature = QgsFeature(layer.fields())
+    geometry = QgsGeometry.fromWkt(wkt)
+    if QgsWkbTypes.isMultiType(layer.wkbType()):
+        geometry.convertToMultiType()
+    feature.setGeometry(geometry)
+    for field, value in fields.items():
+        feature[field] = value
+    assert layer.startEditing()
+    assert layer.addFeature(feature)
+    assert layer.commitChanges(), layer.commitErrors()
+
+
+def check_model(project, source, split, output):
+    algorithm = "create_split_template" if split else "create_template"
+    model_input = {"MODEL" if split else "GPKG": str(source)}
+    kwargs = {"CRS": "EPSG:28355", "ADVANCED": True, "OUTPUT": str(source)}
+    assert run(algorithm, kwargs, project)["OUTPUT"] == str(source)
+
+    preloaded = set()
+    if split:
+        existing = QgsVectorLayer(
+            str(source / "centroids.gpkg"), "Subarea centroids", "ogr"
+        )
+        assert existing.isValid()
+        project.addMapLayer(existing)
+    else:
+        from runoff_model.project_setup import OPTIONAL, SPATIAL
+
+        for table, label in (SPATIAL | OPTIONAL).items():
+            layer = QgsVectorLayer(f"{source}|layername={table}", label, "ogr")
+            assert layer.isValid()
+            project.addMapLayer(layer)
+            preloaded.add(layer.id())
+    run("load_model", model_input, project)
+    if split:
+        assert len(project.mapLayers()) == 7 and existing.id() in project.mapLayers()
+    if preloaded:
+        assert set(project.mapLayers()) == preloaded
+    layers = {layer.name(): layer for layer in project.mapLayers().values()}
+    assert {
+        "Subarea centroids",
+        "Subarea boundaries",
+        "Confluences",
+        "Routing reaches",
+    } <= layers.keys()
+    centroids = layers["Subarea centroids"]
+    basins = layers["Subarea boundaries"]
+    confluences = layers["Confluences"]
+    reaches = layers["Routing reaches"]
+    assert centroids.crs().authid() == "EPSG:28355"
+    assert (
+        centroids.editorWidgetSetup(
+            centroids.fields().indexFromName("subarea_id")
+        ).type()
+        == "RelationReference"
+    )
+    assert (
+        confluences.editorWidgetSetup(
+            confluences.fields().indexFromName("profile")
+        ).type()
+        == "ValueMap"
+    )
+    gauge = confluences.editorWidgetSetup(confluences.fields().indexFromName("gauge"))
+    assert {"Dummy": 2} in gauge.config()["map"]
+    assert reaches.renderer().symbol().color().name() == "#1d6396"
+    assert all(
+        relation.isValid()
+        for relation in project.relationManager().relations().values()
+    )
+    assert len(project.relationManager().relations()) == 3
+    curves = layers["Curve points"]
+    assert (
+        curves.editorWidgetSetup(curves.fields().indexFromName("ref_id")).type()
+        == "ValueRelation"
+    )
+    run("load_model", model_input, project)
+    assert len(project.mapLayers()) == len(layers)
+    assert len(project.relationManager().relations()) == 3
+
+    try:
+        run("validate_model", model_input, project)
+    except QgsProcessingException:
+        pass
+    else:
+        raise AssertionError("An empty template passed model validation")
+
+    add_feature(
+        centroids, "POINT(500000 6000000)", {"id": "a", "subarea_id": "A", "fi": 0.2}
+    )
+    add_feature(
+        basins,
+        "POLYGON((499500 5999500,500500 5999500,500500 6000500,499500 6000500,499500 5999500))",
+        {"id": "A"},
+    )
+    add_feature(
+        confluences,
+        "POINT(501000 6000000)",
+        {"id": "out", "name": "O", "out": 1, "profile": "6.45"},
+    )
+    add_feature(
+        reaches,
+        "LINESTRING(500000 6000000,501000 6000000)",
+        {
+            "id": "r1",
+            "up_id": "a",
+            "down_id": "out",
+            "length_km": 1,
+            "t": 1,
+            "s": 0,
+            "shift": 0,
+            "seq": 1,
+        },
+    )
+
+    assert reaches.startEditing()
+    feature = next(reaches.getFeatures())
+    assert reaches.changeAttributeValue(
+        feature.id(), reaches.fields().indexFromName("length_km"), 2
+    )
+    try:
+        run("validate_model", model_input, project)
+    except QgsProcessingException as error:
+        assert "Save edits" in str(error), str(error)
+    else:
+        raise AssertionError("Model with unsaved edits passed validation")
+    finally:
+        reaches.rollBack()
+
+    run("validate_model", model_input, project)
+    assert run("Build RORB", {**model_input, "OUTPUT": str(output)}, project)[
+        "OUTPUT"
+    ] == str(output)
+    catg = output.read_bytes()
+    temporary = run(
+        "Build RORB", {**model_input, "OUTPUT": "TEMPORARY_OUTPUT"}, project
+    )["OUTPUT"]
+    assert Path(temporary).suffix == ".catg" and Path(temporary).read_bytes() == catg
+    for extra in (
+        {"OUTPUT": str(output)},
+        {"IN_REACH": reaches, "OUTPUT": str(output.with_name("mixed.catg"))},
+        {"OUTPUT": str(output.with_suffix(".cat"))},
+    ):
+        try:
+            run("Build RORB", {**model_input, **extra}, project)
+        except QgsProcessingException:
+            pass
+        else:
+            raise AssertionError(f"Unexpectedly accepted {extra}")
+    assert output.read_bytes() == catg
+    assert b"C END RORB_GE" in catg
+    project_path = output.with_suffix(".qgz")
+    assert project.write(str(project_path))
+    project.clear()
+    assert project.read(str(project_path))
+    assert len(project.mapLayers()) == len(layers)
+    assert len(project.relationManager().relations()) == 3
+    assert all(
+        relation.isValid()
+        for relation in project.relationManager().relations().values()
+    )
+    project.clear()
+    return catg
+
+
+def check_legacy(project, fixtures, output_directory):
+    output_directory.mkdir()
+    options = {
+        "IN_REACH": str(fixtures / "reaches.shp"),
+        "IN_BASIN": str(fixtures / "basins.shp"),
+        "IN_CENTROID": str(fixtures / "centroids.shp"),
+        "IN_CONFLUENCE": str(fixtures / "confluences.shp"),
+    }
+    for name, filename in (
+        ("Build RORB", "legacy-rorb.cat"),
+        ("Build URBS", "legacy.vec"),
+    ):
+        output = str(output_directory / filename)
+        assert run(name, {**options, "OUTPUT": output}, project)["OUTPUT"] == output
+    for filename in ("legacy-rorb.cat", "legacy.vec", "legacy.cat"):
+        assert (output_directory / filename).stat().st_size > 0
+
+
+def check_advanced(project, pyromb_root, root):
+    from osgeo import ogr
+    from pyromb.core.gis.geopackage import read_model
+
+    build_example = runpy.run_path(str(pyromb_root / "examples" / "gis_hydraulics.py"))[
+        "build_example"
+    ]
+    for example, expected_codes in (
+        ("storage", [1, 6, 5, 7]),
+        ("diversion", [1, 19, 5, 7, 3, 19, 5, 7, 4, 5, 7]),
+    ):
+        split = root / example
+        grouped = root / f"{example}-grouped"
+        grouped.mkdir()
+        build_example(split, example)
+        model = read_model(split)
+        assert [operation.code for operation in model.operations] == expected_codes
+        groups = {
+            "catchment": ("basins", "centroids"),
+            "network": ("confluences", "reaches"),
+            "hydraulics": ("controls", "structures", "curves"),
+        }
+        for filename, tables in groups.items():
+            target = ogr.GetDriverByName("GPKG").CreateDataSource(
+                str(grouped / f"{filename}.gpkg")
+            )
+            for table in tables:
+                source = ogr.Open(str(split / f"{table}.gpkg"))
+                assert target.CopyLayer(source.GetLayerByName(table), table) is not None
+            target = None
+        for layout in (split, grouped):
+            options = {"MODEL": str(layout)}
+            run("load_model", options, project)
+            assert len(project.mapLayers()) == 7
+            assert len(project.relationManager().relations()) == 3
+            assert all(
+                relation.isValid()
+                for relation in project.relationManager().relations().values()
+            )
+            run("validate_model", options, project)
+            output = root / f"{layout.name}.catg"
+            assert run("Build RORB", {**options, "OUTPUT": str(output)}, project)[
+                "OUTPUT"
+            ] == str(output)
+            assert output.read_bytes() == model.render().encode("ascii")
+            project.clear()
+
+
+def main():
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    start_app()
+    baseline_worker = len(sys.argv) == 4 and sys.argv[1] == "--legacy-baseline"
+    plugin_root = (
+        Path(sys.argv[2])
+        if baseline_worker
+        else Path(os.environ.get("RUNOFF_MODEL_PLUGIN", ROOT))
+    )
+    sys.path[:0] = [
+        str(plugin_root),
+        str(Path(QgsApplication.pkgDataPath()) / "python" / "plugins"),
+    ]
+    from processing.core.Processing import Processing
+
+    legacy_only = os.environ.get("TEST_WITHOUT_RELATION_CONTEXT") == "1"
+    if legacy_only:
+        import qgis.core as core
+
+        del core.QgsRelationContext
+    from runoff_model import classFactory
+
+    Processing.initialize()
+    plugin = classFactory(None)
+    plugin.initGui()
+    project = QgsProject.instance()
+    pyromb_root = Path(os.environ.get("PYROMB_ROOT", ROOT.parent / "pyromb"))
+    fixtures = pyromb_root / "tests" / "data"
+    try:
+        if baseline_worker:
+            if legacy_only:
+                registry = QgsApplication.processingRegistry()
+                assert registry.algorithmById("runoff_model:validate_model") is None
+                assert "runoff_model.project_setup" not in sys.modules
+            check_legacy(project, fixtures, Path(sys.argv[3]))
+            return
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            current = root / "current"
+            check_legacy(project, fixtures, current)
+            restricted = root / "legacy-only"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(Path(__file__).resolve()),
+                    "--legacy-baseline",
+                    str(plugin_root),
+                    str(restricted),
+                ],
+                env=dict(os.environ, TEST_WITHOUT_RELATION_CONTEXT="1"),
+                check=True,
+            )
+            for actual in current.iterdir():
+                assert actual.read_bytes() == (restricted / actual.name).read_bytes()
+            if original := os.environ.get("RUNOFF_MODEL_ORIGINAL"):
+                baseline = root / "original"
+                subprocess.run(
+                    [
+                        sys.executable,
+                        str(Path(__file__).resolve()),
+                        "--legacy-baseline",
+                        original,
+                        str(baseline),
+                    ],
+                    check=True,
+                )
+                for actual in current.iterdir():
+                    assert (
+                        actual.read_bytes() == (baseline / actual.name).read_bytes()
+                    ), actual.name
+            combined = check_model(
+                project, root / "combined.gpkg", False, root / "combined.catg"
+            )
+            isolated = QgsProject()
+            split = check_model(isolated, root / "split", True, root / "split.catg")
+            assert not project.mapLayers()
+            assert split == combined
+            check_advanced(project, pyromb_root, root)
+    finally:
+        project.clear()
+        plugin.unload()
+    print(f"Runoff Model Processing smoke passed in QGIS {Qgis.QGIS_VERSION}")
+    if original:
+        print(
+            "Legacy RORB CAT and URBS VEC/CAT outputs match the original plugin byte for byte"
+        )
+
+
+if __name__ == "__main__":
+    main()
