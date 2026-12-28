@@ -211,7 +211,7 @@ def _layer_data(source, name, expected, geopackage, feedback):
     return geopackage.LayerData(rows=rows, xy=xy, crs=crs)
 
 
-def read_authoring_model(algorithm, parameters, context, feedback):
+def read_authoring_model(algorithm, parameters, context, feedback, *, capture=None):
     geopackage = backend()
     path = model_path(algorithm, parameters, context, required=False)
     layer_keys = [item[0] for item in (*SPATIAL.values(), *TABLES.values())]
@@ -222,7 +222,12 @@ def read_authoring_model(algorithm, parameters, context, feedback):
                 "Choose either a GeoPackage model or individual layer and table inputs."
             )
         require_saved_layers(path, context)
-        return geopackage.read_model(path)
+        if capture is None:
+            return geopackage.read_model(path)
+        capture.update(geopackage.load_layers(path))
+        return geopackage.read_layers(
+            capture, directory=path if path.is_dir() else path.parent
+        )
 
     if not all(is_supplied(parameters, item[0]) for item in SPATIAL.values()):
         raise QgsProcessingException(
@@ -248,6 +253,8 @@ def read_authoring_model(algorithm, parameters, context, feedback):
         model_fields = set(source.fields().names()) & geopackage.FIELDS[name].keys()
         legacy_schema &= name in SPATIAL and model_fields <= _LEGACY_FIELDS[name]
 
+    if capture is not None:
+        capture.update(layers)
     legacy_slopes = legacy_schema and any(
         row.get("t") == 1 and row.get("s") not in (None, 0)
         for row in layers["reaches"].rows

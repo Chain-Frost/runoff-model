@@ -57,8 +57,18 @@ class RunoffModelProvider(QgsProcessingProvider):
         self.addAlgorithm(BuildRorbAlgorithm())
         self.addAlgorithm(BuildUrbsAlgorithm())
         from .geopackage_tools import Create, CreateSplit, Load, Validate
+        from .review import ExportReviewed, Review
+        from .spatial_results import SpatialResults
 
-        for algorithm in (Create(), CreateSplit(), Load(), Validate()):
+        for algorithm in (
+            Create(),
+            CreateSplit(),
+            Load(),
+            Validate(),
+            Review(),
+            ExportReviewed(),
+            SpatialResults(),
+        ):
             self.addAlgorithm(algorithm)
 
     def id(self):

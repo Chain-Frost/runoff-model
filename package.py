@@ -74,6 +74,8 @@ def package(destination: Path) -> None:
                 "geopackage_tools.py",
                 "project_setup.py",
                 "rorb_inputs.py",
+                "review.py",
+                "spatial_results.py",
             )
         ),
         *sorted((plugin / "custom_types").glob("*.py")),
