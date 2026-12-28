@@ -37,10 +37,30 @@ def run_worker(
 ) -> None:
     env = {
         **os.environ,
-        "PYTHONPATH": os.pathsep.join((str(plugin), str(installed))),
+        # QGIS 4 containers expose their Python bindings through PYTHONPATH.
+        "PYTHONPATH": os.pathsep.join(
+            [
+                str(plugin),
+                str(installed),
+                *filter(None, os.getenv("PYTHONPATH", "").split(os.pathsep)),
+            ]
+        ),
         "PYTHONNOUSERSITE": "1",
         "PYTHONDONTWRITEBYTECODE": "1",
     }
+    if expected_origin == "installed":
+        # Exercise real exports with the simulated upgrade as well as checking
+        # which classes the provider imported.
+        subprocess.run(
+            [
+                sys.executable,
+                str(Path(__file__).with_name("check_processing.py").resolve()),
+                "--installed",
+            ],
+            check=True,
+            cwd=installed,
+            env=env,
+        )
     subprocess.run(
         [
             sys.executable,
@@ -58,7 +78,7 @@ def run_worker(
 def check_selection(plugin: Path) -> None:
     bundled = plugin / "runoff_model" / "_vendor" / "pyromb"
     cases = (
-        ("compatible-newer", "0.4.1", 1, None, "installed"),
+        ("compatible-newer", "0.10.0", 1, None, "installed"),
         ("compatible-equal", BUNDLED_VERSION, 1, None, "bundled"),
         ("compatible-older", "0.3.9", 1, None, "bundled"),
         ("missing-api-marker", "0.4.1", None, None, "bundled"),

@@ -356,6 +356,7 @@ def main():
         assert Qgis.QGIS_VERSION_INT // 10000 == major
         assert int(QT_VERSION_STR.split(".")[0]) == (6 if major == 4 else 5)
     isolated_install = sys.argv[1:] == ["--bundled"]
+    installed_upgrade = sys.argv[1:] == ["--installed"]
     if isolated_install:
         assert importlib.util.find_spec("pyromb") is None, "Global PyRomb on test path"
     from runoff_model import classFactory
@@ -373,10 +374,22 @@ def main():
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
             current = root / "current"
-            if isolated_install:
+            if isolated_install or installed_upgrade:
                 check_legacy(project, fixtures, current, baseline=True)
-                check_model(project, root / "combined.gpkg", False, root / "combined.catg")
-                module = sys.modules["runoff_model._vendor.pyromb"]
+                check_model(
+                    project, root / "combined.gpkg", False, root / "combined.catg"
+                )
+                from runoff_model._pyromb import pyromb as module
+
+                if installed_upgrade:
+                    assert module is sys.modules["pyromb"]
+                    assert (
+                        Path(module.__file__).resolve().parent == Path.cwd() / "pyromb"
+                    )
+                    print(
+                        f"Installed upgrade RORB and URBS passed using {module.__file__}"
+                    )
+                    return
                 expected = plugin_root / "runoff_model" / "_vendor" / "pyromb"
                 assert Path(module.__file__).resolve().parent == expected.resolve()
                 assert "pyromb" not in sys.modules

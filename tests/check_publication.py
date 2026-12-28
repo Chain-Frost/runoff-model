@@ -19,14 +19,13 @@ from django.core.files import File
 from django.core.validators import URLValidator
 
 RULE_GROUPS = ("bandit", "secrets", "flake8", "file_analysis")
-SCAN_GROUPS = {
-    "Bandit Security Analysis",
-    "Secrets Detection",
-    "Code Quality (Flake8)",
-    "File Permissions",
-    "Suspicious Files",
+TOOL_BY_GROUP = {
+    "Bandit Security Analysis": "bandit",
+    "Secrets Detection": "detect-secrets",
+    "Code Quality (Flake8)": "flake8",
 }
-SCAN_TOOLS = {"bandit", "detect-secrets", "flake8"}
+SCAN_GROUPS = {*TOOL_BY_GROUP, "File Permissions", "Suspicious Files"}
+SCAN_TOOLS = set(TOOL_BY_GROUP.values())
 # The website defaults include these selectors, but the pinned Bandit does not
 # implement them. Keep sending the complete defaults and surface these warnings.
 BANDIT_REGISTRY_WARNINGS = {
@@ -69,7 +68,9 @@ def check_package(archive: Path, validator: ModuleType) -> set[str]:
     if len(set(members)) != len(members):
         raise ValueError("The ZIP contains duplicate paths")
     if any(
-        part in ("", ".") for name in members for part in name.rstrip("/").split("/")
+        part in ("", ".")
+        for name in members
+        for part in name.removesuffix("/").split("/")
     ):
         raise ValueError("The ZIP contains noncanonical paths")
     return {name for name in members if name.endswith(".py")}
@@ -160,6 +161,7 @@ def check_security(
         rule.check_code for rule in rules if rule.check_category == "secrets"
     }
     completed = set()
+    failed_tools = set()
     errors = []
     run = subprocess.run
 
@@ -188,6 +190,7 @@ def check_security(
             except Exception as error:
                 # The website scanner catches tool failures. Preserve them here
                 # so they cannot be reported as successful preflight checks.
+                failed_tools.add(tool)
                 errors.append(f"{tool}: {error}")
                 raise
 
@@ -215,6 +218,7 @@ def check_security(
 
     for check in checks:
         name = check["name"]
+        tool = TOOL_BY_GROUP.get(name)
         if check["passed"] is not True or check["issues_found"] or check["details"]:
             errors.append(f"{name} failed ({check['issues_found']} findings)")
             for detail in check["details"]:
@@ -227,7 +231,7 @@ def check_security(
                     or detail.get("rule_code", "")
                 )
                 errors.append(f"  {location} {code} {detail['message']}")
-        else:
+        elif tool is None or tool in completed - failed_tools:
             print(f"Passed {name}")
     if errors:
         raise ValueError("\n".join(errors))
