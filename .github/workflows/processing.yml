@@ -26,11 +26,11 @@ jobs:
         with:
           repository: Chain-Frost/pyromb
           ref: ${{ steps.pin.outputs.revision }}
-          path: pyromb
+          path: pyromb-source
           persist-credentials: false
       - name: Bundle pinned PyRomb sources
         run: |
-          export PYROMB_ROOT="$PWD/pyromb"
+          export PYROMB_ROOT="$PWD/pyromb-source"
           python3 package.py
           python3 tests/check_packaging.py runoff_model.zip
           sha256sum runoff_model.zip
@@ -91,7 +91,7 @@ jobs:
         with:
           repository: Chain-Frost/pyromb
           ref: ${{ needs.package.outputs.revision }}
-          path: pyromb
+          path: pyromb-source
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -107,7 +107,7 @@ jobs:
           IMAGE: ${{ matrix.image }}
           MAJOR: ${{ matrix.major }}
         run: |
-          git -C pyromb rev-parse HEAD
+          git -C pyromb-source rev-parse HEAD
           docker pull "$IMAGE"
           docker image inspect "$IMAGE" --format '{{.Id}}'
           docker run --rm --entrypoint /bin/bash -v "$PWD:/work" -w /work \
@@ -121,11 +121,12 @@ jobs:
                 apt-get update
                 apt-get install -y --no-install-recommends python3-pandas python3-matplotlib python3-typing-extensions
               fi
-              export PYROMB_ROOT=/work/pyromb PYTHONPATH=/usr/share/qgis/python:/usr/share/qgis/python/plugins:${PYTHONPATH:-} RUNOFF_MODEL_PLUGIN=/work/packaged
+              export PYROMB_ROOT=/work/pyromb-source RUNOFF_MODEL_PLUGIN=/work/packaged
+              export PYTHONPATH="/usr/share/qgis/python:/usr/share/qgis/python/plugins${PYTHONPATH:+:$PYTHONPATH}"
               /usr/bin/python3 -m zipfile -e runoff_model.zip packaged
               /usr/bin/python3 tests/check_processing.py --bundled
               /usr/bin/python3 tests/check_selection.py
-              export PYTHONPATH="/work/pyromb/src:/work/reader/src:$PYTHONPATH"
+              export PYTHONPATH="/work/pyromb-source/src:/work/reader/src:$PYTHONPATH"
               /usr/bin/python3 tests/check_processing.py
               PYTHONPATH="/work/packaged:$PYTHONPATH" /usr/bin/python3 tests/check_project_setup.py
               sha256sum runoff_model.zip
