@@ -4,6 +4,8 @@ import os
 import runpy
 import subprocess
 import sys
+from dataclasses import replace
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -201,7 +203,25 @@ def check_model(project, source, split, output):
     return catg
 
 
-def check_legacy(project, fixtures, output_directory):
+def compare_legacy_routing(legacy_bytes, processing_bytes):
+    from pyrorb._codec.catg import parse_catg
+
+    legacy = parse_catg(legacy_bytes).model
+    processing = parse_catg(processing_bytes).model
+    assert (legacy.title, processing.title) == ("REACH", "QGIS catchment")
+    assert [(x.identifier, x.label) for x in legacy.print_locations] == [
+        ("print_1", "")
+    ]
+    assert [(x.identifier, x.label) for x in processing.print_locations] == [
+        ("print_1", "c1")
+    ]
+    assert (
+        replace(processing, title=legacy.title, print_locations=legacy.print_locations)
+        == legacy
+    )
+
+
+def check_legacy(project, fixtures, output_directory, *, baseline=False):
     output_directory.mkdir()
     options = {
         "IN_REACH": str(fixtures / "reaches.shp"),
@@ -217,6 +237,49 @@ def check_legacy(project, fixtures, output_directory):
         assert run(name, {**options, "OUTPUT": output}, project)["OUTPUT"] == output
     for filename in ("legacy-rorb.cat", "legacy.vec", "legacy.cat"):
         assert (output_directory / filename).stat().st_size > 0
+
+    if baseline:
+        return
+
+    from runoff_model.custom_types.qvector_layer import QVectorLayer
+
+    from pyromb import RORB, Builder, Catchment, Traveller
+
+    default_path = Path(
+        run("Build RORB", {**options, "OUTPUT": "TEMPORARY_OUTPUT"}, project)["OUTPUT"]
+    )
+    assert default_path.suffix == ".catg"
+    default_bytes = default_path.read_bytes()
+    assert (output_directory / "legacy-rorb.cat").read_bytes() == default_bytes
+
+    vectors = {
+        key: QVectorLayer(QgsVectorLayer(path, key, "ogr"))
+        for key, path in options.items()
+    }
+    builder = Builder()
+    catchment = Catchment(
+        builder.confluence(vectors["IN_CONFLUENCE"]),
+        builder.basin(vectors["IN_CENTROID"], vectors["IN_BASIN"]),
+        builder.reach(vectors["IN_REACH"]),
+    )
+    catchment.connect()
+    direct_bytes = Traveller(catchment).getVector(RORB()).encode("ascii")
+    compare_legacy_routing(direct_bytes, default_bytes)
+
+    # Byte hashes from the original Qt 5 plugin at 6d18b7419c4b6b3b28b398ac64840ef14fb9932c.
+    for filename, expected in (
+        (
+            "legacy.vec",
+            "ffeee489dd2f661247c125a4ef2ff34c5a28d0b6a2108d22eb9362a8c553b013",
+        ),
+        (
+            "legacy.cat",
+            "947e392b98819b9a4aa018e72386b78dfff9afc1310ee3ee1ef9879d58b80b51",
+        ),
+    ):
+        assert (
+            sha256((output_directory / filename).read_bytes()).hexdigest() == expected
+        ), filename
 
 
 def check_advanced(project, pyromb_root, root):
@@ -301,7 +364,7 @@ def main():
     fixtures = pyromb_root / "tests" / "data"
     try:
         if baseline_worker:
-            check_legacy(project, fixtures, Path(sys.argv[3]))
+            check_legacy(project, fixtures, Path(sys.argv[3]), baseline=True)
             return
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -322,24 +385,10 @@ def main():
                     ],
                     check=True,
                 )
-                from dataclasses import replace
-
-                from pyrorb._codec.catg import parse_catg
-
-                old = parse_catg((baseline / "legacy-rorb.cat").read_bytes()).model
-                new = parse_catg((current / "legacy-rorb.cat").read_bytes()).model
-                # The ordered writer supplies the title and outlet name.
-                assert (
-                    replace(new, title=old.title, print_locations=old.print_locations)
-                    == old
+                compare_legacy_routing(
+                    (baseline / "legacy-rorb.cat").read_bytes(),
+                    (current / "legacy-rorb.cat").read_bytes(),
                 )
-                assert (old.title, new.title) == ("REACH", "QGIS catchment")
-                assert [(x.identifier, x.label) for x in old.print_locations] == [
-                    ("print_1", "")
-                ]
-                assert [(x.identifier, x.label) for x in new.print_locations] == [
-                    ("print_1", "c1")
-                ]
                 for actual in (current / "legacy.vec", current / "legacy.cat"):
                     assert (
                         actual.read_bytes() == (baseline / actual.name).read_bytes()

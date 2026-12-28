@@ -31,7 +31,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: Chain-Frost/pyromb
-          ref: e0a57703546ad0ec95ecf426ed70d7239d581d12
+          ref: c99a0356fbbc542e67927423302dae1b9c3b455c
           path: pyromb
           persist-credentials: false
       - uses: actions/checkout@v4
@@ -55,9 +55,9 @@ jobs:
                 apt-get update
                 apt-get install -y --no-install-recommends python3-qgis python3-typing-extensions python3-pandas python3-matplotlib
                 export RUNOFF_MODEL_ORIGINAL=/work/original
-              elif ! /usr/bin/python3 -c "import pandas, matplotlib"; then
+              elif ! /usr/bin/python3 -c "import pandas, matplotlib, typing_extensions"; then
                 apt-get update
-                apt-get install -y --no-install-recommends python3-pandas python3-matplotlib
+                apt-get install -y --no-install-recommends python3-pandas python3-matplotlib python3-typing-extensions
               fi
               export PYROMB_ROOT=/work/pyromb PYTHONPATH=/work/pyromb/src:/work/reader/src:/usr/share/qgis/python:/usr/share/qgis/python/plugins:${PYTHONPATH:-} RUNOFF_MODEL_PLUGIN=/work/packaged
               /usr/bin/python3 package.py
