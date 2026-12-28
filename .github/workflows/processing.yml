@@ -10,11 +10,15 @@ permissions:
 jobs:
   qgis:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    env:
-      QT_QPA_PLATFORM: offscreen
-      PYROMB_ROOT: ${{ github.workspace }}/pyromb
-      RUNOFF_MODEL_ORIGINAL: ${{ github.workspace }}/original
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - major: 3
+            image: debian:trixie
+          - major: 4
+            image: qgis/qgis:4.0-trixie
     steps:
       - uses: actions/checkout@v4
         with:
@@ -27,20 +31,43 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: Chain-Frost/pyromb
-          ref: 2786e0340864789db2c09d78dfdcd6206fc42e71
+          ref: e0a57703546ad0ec95ecf426ed70d7239d581d12
           path: pyromb
           persist-credentials: false
-      - name: Compare original and packaged workflows
+      - uses: actions/checkout@v4
+        with:
+          repository: Chain-Frost/pyrorb
+          ref: f01a8ad92972117d16657477a2b0f3df6645414a
+          path: reader
+          persist-credentials: false
+      - name: Exercise installed plugin with QGIS ${{ matrix.major }}
+        env:
+          IMAGE: ${{ matrix.image }}
+          MAJOR: ${{ matrix.major }}
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends python3-qgis python3-pandas python3-matplotlib
-          /usr/bin/python3 package.py
-          /usr/bin/python3 -m zipfile -e runoff_model.zip packaged
-          export PYTHONPATH="$PYROMB_ROOT/src"
-          RUNOFF_MODEL_PLUGIN="$PWD/packaged" /usr/bin/python3 tests/check_processing.py
-          sha256sum runoff_model.zip
+          git -C pyromb rev-parse HEAD
+          docker pull "$IMAGE"
+          docker image inspect "$IMAGE" --format '{{.Id}}'
+          docker run --rm --entrypoint /bin/bash -v "$PWD:/work" -w /work \
+            -e MAJOR -e QT_QPA_PLATFORM=offscreen -e DEBIAN_FRONTEND=noninteractive \
+            "$IMAGE" -ec '
+              if [ "$MAJOR" = 3 ]; then
+                apt-get update
+                apt-get install -y --no-install-recommends python3-qgis python3-typing-extensions python3-pandas python3-matplotlib
+                export RUNOFF_MODEL_ORIGINAL=/work/original
+              elif ! /usr/bin/python3 -c "import pandas, matplotlib"; then
+                apt-get update
+                apt-get install -y --no-install-recommends python3-pandas python3-matplotlib
+              fi
+              export PYROMB_ROOT=/work/pyromb PYTHONPATH=/work/pyromb/src:/work/reader/src RUNOFF_MODEL_PLUGIN=/work/packaged
+              /usr/bin/python3 package.py
+              /usr/bin/python3 -m zipfile -e runoff_model.zip packaged
+              /usr/bin/python3 tests/check_processing.py
+              PYTHONPATH="/work/packaged:$PYTHONPATH" /usr/bin/python3 tests/check_project_setup.py
+              sha256sum runoff_model.zip
+            '
       - uses: actions/upload-artifact@v4
         with:
-          name: runoff-model-qgis
+          name: runoff-model-qgis-${{ matrix.major }}
           path: runoff_model.zip
           if-no-files-found: error

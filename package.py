@@ -10,7 +10,11 @@ def package(destination: Path) -> None:
     """Include only the runtime modules, metadata, icon and licence."""
     plugin = ROOT / "runoff_model"
     paths = [
-        *sorted(plugin.glob("*.py")),
+        *(plugin / name for name in (
+            "__init__.py", "runoff_model.py", "runoff_model_provider.py",
+            "build_rorb_algorithm.py", "build_urbs_algorithm.py", "publication.py",
+            "geopackage_tools.py", "project_setup.py", "rorb_inputs.py",
+        )),
         *sorted((plugin / "custom_types").glob("*.py")),
         plugin / "metadata.txt",
         plugin / "icon.png",

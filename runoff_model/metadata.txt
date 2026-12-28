@@ -5,15 +5,17 @@
 
 [general]
 name=Runoff Model Builder
-qgisMinimumVersion=3.0
+qgisMinimumVersion=3.40
+qgisMaximumVersion=4.99
+supportsQt6=True
 description=Build RORB and URBS control files and edit RORB GeoPackage models.
-version=1.0
+version=1.1.0
 author=Tom Norman
 email=tom@ncos.com.au
 
 about=Runoff Model Builder: Builds RORB and URBS control vector from a catchment using individual layers or saved GeoPackages.
     
-    Requires Pyromb in QGIS. GeoPackage features need the extended Pyromb GIS interface.
+    Requires Pyromb in QGIS. RORB requires the extended PyRomb layer interface.
 
 tracker=https://github.com/norman-tom/pyromb/issues
 repository=https://github.com/norman-tom/runoff-model
@@ -24,7 +26,7 @@ repository=https://github.com/norman-tom/runoff-model
 hasProcessingProvider=yes
 # Uncomment the following line and add your changelog:
 changelog=
-v1.0: Initial release - forked from runoff Runoff Model: RORB.
+    1.1.0 - Extended CATG authoring from QGIS vector layers and GeoPackages.
 
 # Tags are comma separated with spaces allowed
 tags=runoff,hydrology,stormwater,rorb,wbnm,urbs
@@ -33,7 +35,7 @@ homepage=https://github.com/norman-tom/runoff-model
 category=Vector
 icon=icon.png
 # experimental flag
-experimental=False
+experimental=True
 
 # deprecated flag (applies to the whole plugin, not just a single version)
 deprecated=False

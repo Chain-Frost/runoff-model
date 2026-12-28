@@ -1,87 +1,27 @@
 from pathlib import Path
 
 from qgis.core import (
+    Qgis,
     QgsCoordinateReferenceSystem,
     QgsProcessingAlgorithm,
     QgsProcessingException,
     QgsProcessingParameterBoolean,
     QgsProcessingParameterCrs,
-    QgsProcessingParameterFile,
     QgsProcessingParameterFileDestination,
     QgsProcessingParameterFolderDestination,
-    QgsProviderRegistry,
-    QgsVectorLayer,
+    QgsProcessingParameterVectorLayer,
 )
 
-from .project_setup import layer_sources, load_layers
-
-
-def backend():
-    try:
-        from pyromb.core.gis import geopackage
-    except ImportError as error:
-        raise QgsProcessingException(
-            "Install the GeoPackage-capable pyromb and its dependencies in the Python environment used by QGIS. "
-            f"{error}"
-        ) from error
-    return geopackage
-
-
-def add_model_parameters(algorithm):
-    algorithm.addParameter(
-        QgsProcessingParameterFile(
-            "GPKG", "Combined model GeoPackage", extension="gpkg", optional=True
-        )
-    )
-    algorithm.addParameter(
-        QgsProcessingParameterFile(
-            "MODEL",
-            "Split model folder",
-            behavior=QgsProcessingParameterFile.Folder,
-            optional=True,
-        )
-    )
-
-
-def model_path(algorithm, parameters, context, *, required=True):
-    gpkg = algorithm.parameterAsFile(parameters, "GPKG", context)
-    folder = algorithm.parameterAsFile(parameters, "MODEL", context)
-    if gpkg and folder:
-        raise QgsProcessingException(
-            "Choose either a combined model GeoPackage or a split model folder."
-        )
-    if not (gpkg or folder):
-        if required:
-            raise QgsProcessingException(
-                "Choose a combined model GeoPackage or a split model folder."
-            )
-        return None
-    path = Path(gpkg or folder).resolve()
-    if gpkg and not path.is_file():
-        raise QgsProcessingException(f"Combined model GeoPackage is not a file: {path}")
-    if folder and not path.is_dir():
-        raise QgsProcessingException(f"Split model folder is not a directory: {path}")
-    return path
-
-
-def require_saved_layers(path, context):
-    project = context.project()
-    if project is None:
-        return
-    sources = set(layer_sources(path).values())
-    for layer in project.mapLayers().values():
-        if (
-            not isinstance(layer, QgsVectorLayer)
-            or not layer.isModified()
-            or layer.providerType() != "ogr"
-        ):
-            continue
-        uri = QgsProviderRegistry.instance().decodeUri("ogr", layer.source())
-        source = uri.get("path")
-        if source and Path(source).resolve() in sources:
-            raise QgsProcessingException(
-                f"Save edits to {layer.name()} before preparing the model."
-            )
+from .rorb_inputs import (
+    SPATIAL,
+    TABLES,
+    add_authoring_parameters,
+    add_model_parameters,
+    backend,
+    is_supplied,
+    model_path,
+    read_authoring_model,
+)
 
 
 class Algorithm(QgsProcessingAlgorithm):
@@ -181,21 +121,60 @@ class Load(Algorithm):
         return "Load model layers and forms"
 
     def shortHelpString(self):
-        return "Add the GeoPackage layers, styles and related records to the current project."
+        return (
+            "Load model layers from a combined GeoPackage or split folder, or configure styles "
+            "and forms on existing project layers. Enable Reset to reapply the model defaults."
+        )
 
     def flags(self):
-        return super().flags() | QgsProcessingAlgorithm.FlagNoThreading
+        return super().flags() | Qgis.ProcessingAlgorithmFlag.NoThreading
 
     def initAlgorithm(self, configuration=None):
         add_model_parameters(self)
+        for key, label, source_type, _ in SPATIAL.values():
+            self.addParameter(
+                QgsProcessingParameterVectorLayer(key, label, [source_type], optional=True)
+            )
+        for key, label in TABLES.values():
+            self.addParameter(
+                QgsProcessingParameterVectorLayer(
+                    key, label, [Qgis.ProcessingSourceType.Vector], optional=True
+                )
+            )
+        self.addParameter(
+            QgsProcessingParameterBoolean("RESET", "Reset model styles and forms", False)
+        )
 
     def run_task(self, parameters, context, feedback):
+        from .project_setup import configure_layers, load_layers
+
         project = context.project()
         if project is None:
             raise QgsProcessingException(
                 "Open a QGIS project before loading model layers."
             )
-        load_layers(project, model_path(self, parameters, context))
+        path = model_path(self, parameters, context, required=False)
+        selected = {
+            name: definition[0] for name, definition in (SPATIAL | TABLES).items()
+            if is_supplied(parameters, definition[0])
+        }
+        reset = self.parameterAsBool(parameters, "RESET", context)
+        if path is not None:
+            if selected:
+                raise QgsProcessingException(
+                    "Choose either a GeoPackage model or existing project layers."
+                )
+            load_layers(project, path, reset=reset)
+        else:
+            if not selected:
+                raise QgsProcessingException("Choose a GeoPackage model or existing project layers.")
+            layers = {}
+            for name, key in selected.items():
+                layer = self.parameterAsVectorLayer(parameters, key, context)
+                if layer is None or project.mapLayer(layer.id()) is None:
+                    raise QgsProcessingException(f"Choose an existing project layer for {name}.")
+                layers[name] = layer
+            configure_layers(project, layers, reset=reset)
         return {}
 
 
@@ -204,20 +183,21 @@ class Validate(Algorithm):
         return "validate_model"
 
     def displayName(self):
-        return "Validate model GeoPackage"
+        return "Validate RORB model"
 
     def flags(self):
-        return super().flags() | QgsProcessingAlgorithm.FlagNoThreading
+        return super().flags() | Qgis.ProcessingAlgorithmFlag.NoThreading
 
     def shortHelpString(self):
-        return "Validate the saved GeoPackage attributes and prepare the RORB catchment model."
+        return (
+            "Validate the four vector layers and optional tables, or a saved GeoPackage "
+            "model, through RORB CATG preparation."
+        )
 
     def initAlgorithm(self, configuration=None):
-        add_model_parameters(self)
+        add_authoring_parameters(self)
 
     def run_task(self, parameters, context, feedback):
-        path = model_path(self, parameters, context)
-        require_saved_layers(path, context)
-        backend().read_model(path).prepare()
-        feedback.pushInfo("GeoPackage model passed CATG preparation.")
+        read_authoring_model(self, parameters, context, feedback).prepare()
+        feedback.pushInfo("RORB model passed CATG preparation.")
         return {}

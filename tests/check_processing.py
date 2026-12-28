@@ -51,6 +51,7 @@ def check_model(project, source, split, output):
     assert run(algorithm, kwargs, project)["OUTPUT"] == str(source)
 
     preloaded = set()
+    existing_reach_color = None
     if split:
         existing = QgsVectorLayer(
             str(source / "centroids.gpkg"), "Subarea centroids", "ogr"
@@ -65,6 +66,8 @@ def check_model(project, source, split, output):
             assert layer.isValid()
             project.addMapLayer(layer)
             preloaded.add(layer.id())
+            if table == "reaches":
+                existing_reach_color = layer.renderer().symbol().color().name()
     run("load_model", model_input, project)
     if split:
         assert len(project.mapLayers()) == 7 and existing.id() in project.mapLayers()
@@ -96,7 +99,7 @@ def check_model(project, source, split, output):
     )
     gauge = confluences.editorWidgetSetup(confluences.fields().indexFromName("gauge"))
     assert {"Dummy": 2} in gauge.config()["map"]
-    assert reaches.renderer().symbol().color().name() == "#1d6396"
+    assert reaches.renderer().symbol().color().name() == (existing_reach_color or "#1d6396")
     assert all(
         relation.isValid()
         for relation in project.relationManager().relations().values()
@@ -230,6 +233,8 @@ def check_advanced(project, pyromb_root, root):
         grouped.mkdir()
         build_example(split, example)
         model = read_model(split)
+        from check_sources import compare_advanced
+        compare_advanced(run, project, split, model.render().encode("ascii"))
         assert [operation.code for operation in model.operations] == expected_codes
         groups = {
             "catchment": ("basins", "centroids"),
@@ -277,11 +282,12 @@ def main():
     ]
     from processing.core.Processing import Processing
 
-    legacy_only = os.environ.get("TEST_WITHOUT_RELATION_CONTEXT") == "1"
-    if legacy_only:
-        import qgis.core as core
-
-        del core.QgsRelationContext
+    from qgis.PyQt.QtCore import QT_VERSION_STR
+    print(f"QGIS {Qgis.QGIS_VERSION}, Qt {QT_VERSION_STR}", flush=True)
+    if "MAJOR" in os.environ:
+        major = int(os.environ["MAJOR"])
+        assert Qgis.QGIS_VERSION_INT // 10000 == major
+        assert int(QT_VERSION_STR.split(".")[0]) == (6 if major == 4 else 5)
     from runoff_model import classFactory
 
     Processing.initialize()
@@ -292,30 +298,14 @@ def main():
     fixtures = pyromb_root / "tests" / "data"
     try:
         if baseline_worker:
-            if legacy_only:
-                registry = QgsApplication.processingRegistry()
-                assert registry.algorithmById("runoff_model:validate_model") is None
-                assert "runoff_model.project_setup" not in sys.modules
             check_legacy(project, fixtures, Path(sys.argv[3]))
             return
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
             current = root / "current"
             check_legacy(project, fixtures, current)
-            restricted = root / "legacy-only"
-            subprocess.run(
-                [
-                    sys.executable,
-                    str(Path(__file__).resolve()),
-                    "--legacy-baseline",
-                    str(plugin_root),
-                    str(restricted),
-                ],
-                env=dict(os.environ, TEST_WITHOUT_RELATION_CONTEXT="1"),
-                check=True,
-            )
-            for actual in current.iterdir():
-                assert actual.read_bytes() == (restricted / actual.name).read_bytes()
+            from check_sources import check_sources
+            check_sources(run, project, fixtures, root)
             if original := os.environ.get("RUNOFF_MODEL_ORIGINAL"):
                 baseline = root / "original"
                 subprocess.run(
@@ -328,7 +318,14 @@ def main():
                     ],
                     check=True,
                 )
-                for actual in current.iterdir():
+                from dataclasses import replace
+                from pyrorb._codec.catg import parse_catg
+                old = parse_catg((baseline / "legacy-rorb.cat").read_bytes()).model
+                new = parse_catg((current / "legacy-rorb.cat").read_bytes()).model
+                # The ordered writer supplies the title and outlet name.
+                assert replace(new, title=old.title, print_locations=old.print_locations) == old
+                assert len(old.print_locations) == len(new.print_locations) == 1
+                for actual in (current / "legacy.vec", current / "legacy.cat"):
                     assert (
                         actual.read_bytes() == (baseline / actual.name).read_bytes()
                     ), actual.name
@@ -346,7 +343,7 @@ def main():
     print(f"Runoff Model Processing smoke passed in QGIS {Qgis.QGIS_VERSION}")
     if original:
         print(
-            "Legacy RORB CAT and URBS VEC/CAT outputs match the original plugin byte for byte"
+            "Legacy RORB routing data and URBS file bytes match upstream"
         )
 
 

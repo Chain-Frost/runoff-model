@@ -19,21 +19,18 @@ __copyright__ = '(C) 2025 by Tom Norman'
 
 __revision__ = '$Format:%H$'
 
-from qgis.PyQt.QtCore import QCoreApplication
-from qgis.core import (QgsProcessing,
-                       QgsFeatureSink,
-                       QgsProcessingAlgorithm,
-                       QgsProcessingParameterFeatureSource,
-                       QgsProcessingParameterFileDestination,
-                       QgsProcessingParameterNumber,
-                       QgsProcessingParameterString,
-                       QgsProcessingOutputNumber,
-                       QgsProcessingParameterDefinition,
-                       QgsVectorLayer)
-from qgis.PyQt.QtGui import QIcon
-import processing
+from pathlib import Path
 import os
 
+from qgis.PyQt.QtCore import QCoreApplication
+from qgis.core import (
+    Qgis,
+    QgsProcessingAlgorithm,
+    QgsProcessingException,
+    QgsProcessingParameterFeatureSource,
+    QgsProcessingParameterFileDestination,
+)
+from .publication import publish
 from .custom_types.qvector_layer import QVectorLayer
 import pyromb
 
@@ -63,7 +60,7 @@ class BuildUrbsAlgorithm(QgsProcessingAlgorithm):
             QgsProcessingParameterFeatureSource(
                 self.IN_REACH,
                 self.tr('Reach layer'),
-                [QgsProcessing.TypeVectorLine]
+                [Qgis.ProcessingSourceType.VectorLine]
             )
         )
 
@@ -71,7 +68,7 @@ class BuildUrbsAlgorithm(QgsProcessingAlgorithm):
             QgsProcessingParameterFeatureSource(
                 self.IN_BASIN,
                 self.tr('Basin layer'),
-                [QgsProcessing.TypeVectorPolygon]
+                [Qgis.ProcessingSourceType.VectorPolygon]
             )
         )
 
@@ -79,7 +76,7 @@ class BuildUrbsAlgorithm(QgsProcessingAlgorithm):
             QgsProcessingParameterFeatureSource(
                 self.IN_CENTROID,
                 self.tr('Centroid layer'),
-                [QgsProcessing.TypeVectorPoint]
+                [Qgis.ProcessingSourceType.VectorPoint]
             )
         )
 
@@ -87,7 +84,7 @@ class BuildUrbsAlgorithm(QgsProcessingAlgorithm):
             QgsProcessingParameterFeatureSource(
                 self.IN_CONFLUENCE,
                 self.tr('Confluence layer'),
-                [QgsProcessing.TypeVectorPoint]
+                [Qgis.ProcessingSourceType.VectorPoint]
             )
         )
 
@@ -132,15 +129,15 @@ class BuildUrbsAlgorithm(QgsProcessingAlgorithm):
         # split to vector into .vec and .cat strings. 
         vec_content, cat_content = urbs_model.splitVector(urbs_vector)
         
-        # Write .vec file
-        with open(sink, 'w') as f:
-            f.write(vec_content)
-        
-        # Write .cat file (same directory, different extension)
-        cat_file = os.path.splitext(sink)[0] + '.cat'
-        with open(cat_file, 'w') as f:
-            f.write(cat_content)
-        
+        target = Path(sink)
+        if target.suffix.lower() != ".vec":
+            raise QgsProcessingException("Choose a .vec output for URBS.")
+        cat_file = target.with_suffix(".cat")
+        publish({
+            target: vec_content.replace("\n", os.linesep).encode("utf-8"),
+            cat_file: cat_content.replace("\n", os.linesep).encode("utf-8"),
+        })
+
         feedback.pushInfo(f'Generated URBS files:')
         feedback.pushInfo(f'  Vector file: {sink}')
         feedback.pushInfo(f'  Catchment data file: {cat_file}')
