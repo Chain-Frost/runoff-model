@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -19,9 +20,7 @@ def check_packaging(path: Path) -> None:
         [*git, "ls-tree", "-r", "--name-only", revision, "--", "LICENSE", SOURCE],
         text=True,
     ).splitlines()
-    expected = {
-        f"{VENDOR}pyromb/{name.removeprefix(SOURCE)}": name for name in paths
-    }
+    expected = {f"{VENDOR}pyromb/{name.removeprefix(SOURCE)}": name for name in paths}
     assert f"{VENDOR}pyromb/LICENSE" in expected
     assert f"{VENDOR}pyromb/resources/formatting.json" in expected
 
@@ -41,7 +40,21 @@ def check_packaging(path: Path) -> None:
             assert archive.read(target) == subprocess.check_output(
                 [*git, "show", f"{revision}:{name}"]
             ), target
-    print(f"Validated install ZIP against PyRomb {revision}")
+        assert archive.read("runoff_model/LICENSE") == (ROOT / "LICENSE").read_bytes()
+        for name in names:
+            if not name.startswith(VENDOR) and name != "runoff_model/LICENSE":
+                assert archive.read(name) == (ROOT / name).read_bytes(), name
+
+    with TemporaryDirectory() as temporary:
+        rebuild = Path(temporary) / "runoff_model.zip"
+        build = [sys.executable, str(ROOT / "package.py"), str(rebuild)]
+        subprocess.run(build, check=True)
+        expected_zip = path.read_bytes()
+        assert rebuild.read_bytes() == expected_zip, "Package build is not reproducible"
+        result = subprocess.run(build, check=False, capture_output=True, text=True)
+        assert result.returncode != 0 and "FileExistsError" in result.stderr, result
+        assert rebuild.read_bytes() == expected_zip, "Rebuilding replaced the ZIP"
+    print(f"Validated reproducible install ZIP against PyRomb {revision}")
 
 
 if __name__ == "__main__":

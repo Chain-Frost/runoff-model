@@ -6,6 +6,7 @@ import runpy
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from check_processing import run
 from check_sources import ROLES
@@ -107,6 +108,13 @@ def check(root, project):
     result = json.loads(run("review_model", inputs, project)["SUMMARY"])
     assert result["status"] == "pending", result
     assert result["backend"]["pyromb"] == "0.5.0"
+    pinned = (
+        (Path(__file__).resolve().parents[1] / "pyromb-revision.txt")
+        .read_text()
+        .strip()
+    )
+    assert result["backend"]["source"] == "bundled"
+    assert result["backend"]["bundled_revision"] == pinned
     assert project.mapLayer(result["inferred_layer"]).featureCount() >= 2
     assert result["assumptions"] or result["inferences"]
     refused("review_model", inputs, project)
@@ -124,6 +132,31 @@ def check(root, project):
     tampered.write_text(pending.read_text().replace("detention", "unknown"))
     refused("export_reviewed", {**export, "MANIFEST": str(tampered)}, project)
     assert not catg.exists()
+
+    from runoff_model import review as review_module
+
+    previous_backend = review_module._versions() | {"bundled_revision": "0" * 40}
+    with patch.object(review_module, "_versions", return_value=previous_backend):
+        refused("export_reviewed", export, project)
+    assert not catg.exists()
+
+    sidecar = Path(f"{catg}.json")
+    sidecar.write_bytes(b"protected")
+    refused("export_reviewed", export, project)
+    assert not catg.exists() and sidecar.read_bytes() == b"protected"
+    sidecar.unlink()
+
+    hardlink = Path.hardlink_to
+
+    def fail_second_link(destination, source):
+        if destination == sidecar:
+            assert catg.is_file(), "Expected the CATG link before its sidecar"
+            raise OSError("Simulated failure publishing the review sidecar")
+        hardlink(destination, source)
+
+    with patch.object(Path, "hardlink_to", fail_second_link):
+        refused("export_reviewed", export, project)
+    assert not catg.exists() and not sidecar.exists()
     approved = json.loads(run("export_reviewed", export, project)["SUMMARY"])
     receipt = json.loads(Path(approved["manifest"]).read_text())
     assert receipt["parent_sha256"] == result["manifest_sha256"]
@@ -187,7 +220,29 @@ def check(root, project):
         )
         assert not stale.exists() and layer.isModified()
     finally:
-        layer.rollBack()
+        assert layer.rollBack()
+    restored_path = root / "restored.json"
+    restored = json.loads(
+        run("review_model", {**baseline, "OUTPUT": str(restored_path)}, project)[
+            "SUMMARY"
+        ]
+    )
+    assert restored["status"] == "pending" and not restored["changed_inputs"]
+    assert restored["model_sha256"] == result["model_sha256"]
+    reopened = root / "recovered.catg"
+    run(
+        "export_reviewed",
+        {
+            **export,
+            **live,
+            "MODEL": None,
+            "MANIFEST": str(restored_path),
+            "CHECKPOINT": restored["manifest_sha256"],
+            "OUTPUT": str(reopened),
+        },
+        project,
+    )
+    assert reopened.read_bytes() == catg.read_bytes()
     project.clear()
     path = root / "legacy.gpkg"
     runpy.run_path(str(examples / "gis_legacy.py"))["export"](path)
