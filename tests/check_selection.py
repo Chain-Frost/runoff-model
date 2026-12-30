@@ -33,7 +33,11 @@ def check_worker(expected_origin: str, expected_version: str) -> None:
 
 
 def run_worker(
-    plugin: Path, installed: Path, expected_origin: str, expected_version: str
+    plugin: Path,
+    installed: Path,
+    expected_origin: str,
+    expected_version: str,
+    receipt: Path | None = None,
 ) -> None:
     env = {
         **os.environ,
@@ -48,14 +52,14 @@ def run_worker(
         "PYTHONNOUSERSITE": "1",
         "PYTHONDONTWRITEBYTECODE": "1",
     }
-    if expected_origin == "installed":
-        # Exercise real exports with the simulated upgrade as well as checking
-        # which classes the provider imported.
+    if receipt is not None:
+        # Each subprocess uses an isolated import path and an extracted ZIP.
         subprocess.run(
             [
                 sys.executable,
                 str(Path(__file__).with_name("check_processing.py").resolve()),
-                "--installed",
+                "--installed" if expected_origin == "installed" else "--bundled",
+                str(receipt),
             ],
             check=True,
             cwd=installed,
@@ -91,7 +95,9 @@ def check_selection(plugin: Path) -> None:
 
     with TemporaryDirectory() as temporary:
         root = Path(temporary)
-        run_worker(plugin, root, "bundled", BUNDLED_VERSION)
+        bundled_receipt = root / "bundled-export.json"
+        installed_receipt = root / "installed-export.json"
+        run_worker(plugin, root, "bundled", BUNDLED_VERSION, bundled_receipt)
         print("PyRomb selection passed without an installed copy", flush=True)
 
         for name, version, api, defect, origin in cases:
@@ -114,8 +120,11 @@ def check_selection(plugin: Path) -> None:
                     module.write("\ndel read_layers\n")
 
             expected_version = version if origin == "installed" else BUNDLED_VERSION
-            run_worker(plugin, installed, origin, expected_version)
+            receipt = installed_receipt if origin == "installed" else None
+            run_worker(plugin, installed, origin, expected_version, receipt)
             print(f"PyRomb selection passed for {name}", flush=True)
+        assert installed_receipt.read_bytes() == bundled_receipt.read_bytes()
+        print("Bundled and simulated compatible installed exports match", flush=True)
 
 
 if __name__ == "__main__":

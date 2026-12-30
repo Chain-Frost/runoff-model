@@ -25,8 +25,10 @@ def model_layers(project):
     specs = {
         "IN_REACH": (
             "LineString",
-            "&field=up_id:string&field=down_id:string&field=t:integer"
-            "&field=s:double&field=length_km:double",
+            (
+                "&field=up_id:string&field=down_id:string&field=t:integer"
+                "&field=s:double&field=length_km:double"
+            ),
             "LINESTRING(500000 6000000,501000 6000000)",
             {
                 "id": "r1",
@@ -40,8 +42,10 @@ def model_layers(project):
         "IN_BASIN": (
             "Polygon",
             "",
-            "POLYGON((499500 5999500,500500 5999500,500500 6000500,"
-            "499500 6000500,499500 5999500))",
+            (
+                "POLYGON((499500 5999500,500500 5999500,500500 6000500,"
+                "499500 6000500,499500 5999500))"
+            ),
             {"id": "A"},
         ),
         "IN_CENTROID": (
@@ -308,6 +312,22 @@ def check_spatial(project, root):
                 assert QgsVariantUtils.isNull(feature[name])
             else:
                 assert feature[name] == row[name], (name, row, feature.attributes())
+    result_ids = [item["layer_id"] for item in summary["results"].values()]
+    project.removeMapLayers(result_ids)
+    project.layerTreeRoot().removeChildNode(group)
+    assert set(project.mapLayers()) == set(inputs.values())
+
+    reloaded = json.loads(run("spatial_results", parameters, project)["SUMMARY"])
+    assert reloaded["exchange"] == summary["exchange"]
+    assert reloaded["parent_review"] == summary["parent_review"]
+    assert reloaded["simulation"] == summary["simulation"]
+    assert reloaded["results"].keys() == summary["results"].keys()
+    for role, info in reloaded["results"].items():
+        assert info["source_layer_id"] == summary["results"][role]["source_layer_id"]
+        assert info["layer_id"] not in result_ids
+        assert (
+            project.mapLayer(info["layer_id"]).featureCount() == info["feature_count"]
+        )
     assert {key: source_state(layer) for key, layer in source.items()} == original
 
 
