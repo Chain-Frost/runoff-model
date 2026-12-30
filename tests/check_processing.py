@@ -459,10 +459,10 @@ def check_advanced(project, pyromb_root, root):
 
 def main():
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    # Clear project layers and unload the plugin explicitly below. The QGIS
-    # test helper's additional exitQgis() call at atexit can crash teardown
-    # after OGR-backed Processing sources have been exercised.
-    start_app(cleanup=False)
+    # Keep the QGIS 4 cleanup hook. On QGIS 3 its exitQgis() callback can
+    # crash during headless shutdown. Both versions clear project layers
+    # and unload the plugin below.
+    start_app(cleanup=Qgis.QGIS_VERSION_INT >= 40000)
     baseline_worker = len(sys.argv) == 4 and sys.argv[1] == "--legacy-baseline"
     plugin_root = (
         Path(sys.argv[2])
